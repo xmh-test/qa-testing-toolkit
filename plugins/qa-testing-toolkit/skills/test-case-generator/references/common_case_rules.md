@@ -68,9 +68,8 @@
 
 ## 目录与平台
 
-- `directory` 为 `项目名|平台分类|模块名`，`functional_module` 与第三段一致。
+- 新用例省略已弃用的 directory，历史值保留。项目与模块识别见 [接入规则](git-integration.md)。
 - `tags` 至少含一个 `web`、`mobile`、`desktop`、`api`，可在末尾追加 `destructive`；不得重复。
-- 单平台目录映射：web → web、mobile → app、desktop → pc、api → api；多平台为 all。
 - `functional_module` 是本批次业务模块；标题分类可以更细，但保持宽泛且稳定。
 - 多平台步骤和预期一致时可合并，实质不同时拆分。
 - `case_type` 使用功能用例、移动端用例、兼容性用例、性能用例、安全用例、接口用例；复合类型用 `|` 连接。

@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 BASE_FIELDS = {
-    "title", "directory", "tags", "priority", "case_type",
+    "title", "tags", "priority", "case_type",
     "precondition", "steps", "expected", "functional_module",
 }
 TRACE_FIELDS = {
@@ -111,13 +111,16 @@ def validate(payload) -> tuple[list[dict], str, list[str]]:
 
     require(isinstance(cases, list) and bool(cases), "cases 必须是非空数组")
     ids, titles, seen_platforms = set(), set(), set()
-    expected_fields = BASE_FIELDS if version == "1.0" else CASE_FIELDS
+    expected_fields = BASE_FIELDS | {"directory"} if version == "1.0" else CASE_FIELDS
     if version == "2.0":
-        expected_fields = CASE_FIELDS | LEGACY_FIELDS
+        expected_fields = CASE_FIELDS | LEGACY_FIELDS | {"directory"}
     for index, case in enumerate(cases, 1):
         label = f"cases[{index}]"
-        require(isinstance(case, dict) and set(case) == expected_fields,
-                f"{label} 字段必须恰好为 {len(expected_fields)} 个规定字段")
+        require(isinstance(case, dict), f"{label} 必须为对象")
+        required = expected_fields
+        allowed = required | {"directory"}
+        require(required <= set(case) <= allowed,
+                f"{label} 缺少字段 {sorted(required - set(case))}，未知字段 {sorted(set(case) - allowed)}")
         for key in BASE_FIELDS - {"tags"}:
             text(case[key], f"{label}.{key}")
         tags = strings(case["tags"], f"{label}.tags")
@@ -126,14 +129,14 @@ def validate(payload) -> tuple[list[dict], str, list[str]]:
         require("destructive" not in tags or tags[-1] == "destructive", f"{label} destructive 必须放末尾")
         seen_platforms.update(platform_tags)
         require(case["priority"] in PRIORITIES, f"{label} 优先级无效")
-        parts = case["directory"].split("|")
-        require(len(parts) == 3 and all(p.strip() for p in parts), f"{label} directory 必须是非空三段")
-        require(case["functional_module"] == parts[2], f"{label} 模块与目录不一致")
+        if version != "3.0":
+            parts = text(case["directory"], f"{label}.directory").split("|")
+            require(len(parts) == 3 and all(p.strip() for p in parts), f"{label} directory 必须是非空三段")
+            require(case["functional_module"] == parts[2], f"{label} 模块与目录不一致")
         if version == "3.0":
-            directory_platform = "all" if len(platform_tags) > 1 else PLATFORMS[next(iter(platform_tags))]
-            require(parts[1] == directory_platform, f"{label} 目录平台与 tags 不一致")
-            require(parts[0] == metadata["program"] and parts[2] == metadata["module"],
-                    f"{label} 项目/模块与 metadata 不一致")
+            if "directory" in case:
+                require(isinstance(case["directory"], str), f"{label}.directory 历史字段必须为文本")
+            require(case["functional_module"] == metadata["module"], f"{label} 功能模块与 metadata.module 不一致")
             require(set(case["case_type"].split("|")) <= CASE_TYPES, f"{label} case_type 无效")
             numbered(case["precondition"], f"{label}.precondition")
         require(numbered(case["steps"], f"{label}.steps") ==

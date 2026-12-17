@@ -89,7 +89,7 @@ class ContractTests(unittest.TestCase):
 
     def test_invalid_structure(self):
         for key, value in (("priority", "P4"), ("tags", ["web", "web"]),
-                           ("directory", "示例|app|文件备份"),
+                           ("functional_module", "未知模块"), ("directory", 32),
                            ("case_id", "TC-FP002-001"), ("requirement_ids", [])):
             with self.subTest(key=key), self.assertRaises(ValidationError):
                 doc = fixture()
@@ -201,6 +201,19 @@ class ExportTests(unittest.TestCase):
     def test_v3_and_v2_roundtrip(self):
         for doc in (fixture(), legacy()):
             self.run_export(doc)
+
+    def test_optional_directory_only_for_v3(self):
+        doc = fixture()
+        del doc["cases"][0]["directory"]
+        self.run_export(doc)
+        self.assertNotIn("directory", validate(doc)[0][0])
+        old = fixture()
+        old["cases"][0]["directory"] = "历史|其他|无效"
+        self.run_export(old)
+        v2 = legacy()
+        del v2["cases"][0]["directory"]
+        with self.assertRaises(ValidationError):
+            validate(v2)
 
     def test_p3_roundtrip_and_style(self):
         doc = fixture()

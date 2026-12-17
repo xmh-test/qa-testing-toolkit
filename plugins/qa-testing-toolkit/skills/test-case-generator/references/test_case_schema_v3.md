@@ -15,11 +15,13 @@
 }
 ```
 
-根对象仅含以上三个字段。metadata 以上字段必填；可选 `updated_at`、`change_source` 记录更新。时间使用当地 `YYYY-MM-DD HH:mm:ss`。program、module、platform 必填，共同作为稳定模块身份；更新沿用已确认值，需改名或改变平台范围时先核对映射及影响。platform 使用平台 tag，多平台以 `|` 连接。source 为真实输入位置或标注本次用户需求。
+根对象仅含以上三个字段。metadata 以上字段必填；可选 `updated_at`、`change_source` 记录更新。时间使用当地 `YYYY-MM-DD HH:mm:ss`。program、module、platform 必填，用于独立用例。接入平台时以仓库目录和 metadata.platform 识别项目、模块及平台，见 [接入规则](git-integration.md)；更新沿用已确认值，需改名或改变平台范围时先核对映射及影响。platform 使用平台 tag，多平台以 `|` 连接。source 为真实输入位置或标注本次用户需求。
 
 artifacts 仅含 summary；填写实际总结文件引用，推荐相对 JSON 所在目录（如 `./文件备份_测试用例总结.md`），用户只要 JSON 时为 null。文件名由项目或用户确定，默认稳定且沿用已确认文件，不要求固定为 `cases.json`/`summary.md`，也不为每次生成追加时间戳。正式交付 cases 非空，无可测试规则时说明阻塞，不生成“成功”的空文件。
 
-## 每条恰好 13 字段
+## 新用例每条 12 个必填字段
+
+V3 兼容旧的第 13 个文本字段 `directory`。新建省略，局部更新原样保留，不用于识别项目、模块或平台。
 
 | 字段 | 类型 | 规则 |
 |---|---|---|
@@ -28,14 +30,13 @@ artifacts 仅含 summary；填写实际总结文件引用，推荐相对 JSON �
 | acceptance_criteria_ids | string[] | 非空、不重复，引用验收标准 |
 | functional_point_id | string | FP-001，至少三位数字 |
 | title | string | 遵守 common_case_rules.md |
-| directory | string | 项目名\|平台分类\|模块名 |
 | tags | string[] | 平台及可选 destructive |
 | priority | string | P0 / P1 / P2 / P3，定级遵守 common_case_rules.md |
 | case_type | string | common_case_rules.md 中定义的类型 |
 | precondition | string | 连续编号，内容自包含 |
 | steps | string | 连续编号的操作 |
-| expected | string | 与步骤编号及数量对应 |
-| functional_module | string | 与目录第三段和 metadata.module 一致 |
+| expected | string | 与步骤编号及数量对应。沿用 1. 内容 的连续编号，不添加自动化标记 |
+| functional_module | string | 与 metadata.module 一致 |
 
 ## 历史输入
 

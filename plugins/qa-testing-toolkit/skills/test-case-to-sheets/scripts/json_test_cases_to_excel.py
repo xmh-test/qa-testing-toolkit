@@ -394,7 +394,7 @@ def verify_xlsx(path: Path, cases: list[dict[str, Any]], with_trace: bool) -> No
         else:
             case = cases[index - 1]
             expected = [
-                clean_text(index if key == "__index__" else normalize_cell_value(key, case[key]))
+                clean_text(index if key == "__index__" else normalize_cell_value(key, case.get(key, "")))
                 for _, key in columns
             ]
         if values != expected:

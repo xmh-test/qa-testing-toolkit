@@ -15,6 +15,12 @@
 | `test-flutter-integration` | 在 Flutter 源码工程编写、调试和运行 `integration_test`，MCP 可选，交付原生证据与 HTML |
 | `test-bug-submit` | 查重后提交飞书项目缺陷，同一问题补充已有 Bug，已解决或已关闭且再次复现时重开，写后回读校验 |
 
+## 维护测试资产
+
+新 V3 用例使用 [12 个字段](plugins/qa-testing-toolkit/skills/test-case-generator/references/test_case_schema_v3.md)，旧文件仍可校验和导出。按需使用[目录与批次识别](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)、[局部更新检查](plugins/qa-testing-toolkit/skills/test-case-generator/references/incremental-update.md)和[只读评审反馈](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。仅明确要求时读取评论。
+
+接入测试平台的 Flutter 项目按[模块版本核对](plugins/qa-testing-toolkit/skills/test-flutter-integration/references/case-version-check.md)维护代码。执行器随测试平台单独提供。合成回归场景见[验证说明](tests/skill_regression.md)。
+
 ## 选择测试执行方式
 
 | 需求 | 技能 | 前提与交付 |
@@ -170,7 +176,7 @@ Git 接入和评审反馈分别提供独立的按需文档，覆盖输入/反馈
 
 生成与更新默认在本地完成。接入 Agent Case Manager 或用户要求 Git 操作时，按需读取 [Git 与项目接入](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)；处理系统评审意见时另读 [评审反馈处理](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。关联文件可使用 `test-case-generator/scripts/check_case_links.py <JSON> --root <内容根目录>` 检查。
 
-新数据使用 V3：13 个用例字段，Excel 为序号加 13 列。标题使用 `【功能分类】【场景摘要】核心操作，预期结果`，一条用例围绕一个独立验证目标。
+新 V3 用例使用 12 个字段，Excel 保持 14 列，历史所属目录缺失时留空。标题使用 `【功能分类】【场景摘要】核心操作，预期结果`，一条用例围绕一个独立验证目标。
 
 设计资产生成与导出不提供旧版专项场景/数据集设计、关联字段、覆盖过滤及专项 Excel 列；执行技能可按明确范围执行用户提供的专项用例，执行统计与范围筛选使用独立协议。保留旧版纯常规 V1/V2 的只读导出兼容；旧版混合资产明确报错、不静默删减。旧文件升级默认另存 V3，不覆盖历史资产。旧版输入只保留最小兼容识别逻辑。
 

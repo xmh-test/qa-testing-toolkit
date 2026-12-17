@@ -1,31 +1,32 @@
-# 测试平台的 Flutter 源码关联
+# Flutter 源码关联
 
-仅当目标项目使用平台执行器的 `flutter_source` 扫描时应用此规则。执行器配置和部署由平台维护。
+## 文件级依据
 
-## 测试代码关联 JSON 测试用例
-
-- 从正式 JSON 测试用例读取实际 `case_id`。在扫描配置覆盖的 Flutter 入口中，直接在 `main()` 调用 `testWidgets`，传入字面量名称和 `tags: ['acm-case-<case_id>']`。名称第一个词是该测试的稳定运行 ID，同一目标平台上必须唯一。
-- 平台按执行器配置的模块和标签中的 `case_id` 关联。用例 ID 缺失或有歧义时记录待核对。只有用例标签也能完成用例关联。
-- 当前扫描支持直接注册，带标记的动态循环、嵌套组、动态跳过或框架变体需要调整注册方式后再接入。保留原有运行语义，扫描无法确认时如实记录。
-
-## 代码断言关联预期结果
-
-- 在正式 JSON 用例的 `expected` 中使用已有的稳定预期 ID，例如 `1. [E01] 显示保存成功`。顺序和文案调整时，语义相同的预期保留原 ID。缺少 ID 时标为待补齐；修改正式用例须按任务授权处理。
-- 在测试回调内复用执行器提供的 `acm_assertions.dart`，使用 `await acmCheck('E01', 'status-visible', () { expect(...); });`。前两个参数必须是字面量，分别表示预期 ID 和断言 ID。同一预期可对应多个断言，每个「预期 ID + 断言 ID」组合在该测试内唯一。
-- 回调执行真实断言，关键断言保留清晰的中文 `reason`。辅助函数会输出通过或失败事件，失败继续抛出；未执行到的断言由平台显示为未执行。扫描只证明声明存在，运行状态以原生事件为准。
+接入测试平台的独立 Dart 测试入口每个文件只使用一个模块的一份 JSON 和一个用例仓库提交。按[版本核对流程](case-version-check.md)确认后，将完整小写提交 SHA 和仓库相对路径放在文件头、import 之前。路径用正斜杠。以下为合成示例，替换占位值和控件。
 
 ```dart
+// acm-cases-commit: <用例仓库完整提交SHA>
+// acm-cases-path: test_cases/样例/回执/测试用例.json
+
+import 'package:flutter_test/flutter_test.dart';
+import 'acm_assertions.dart';
+
 void main() {
-  testWidgets('SAVE-01 displays the confirmation', (tester) async {
-    await acmCheck('E01', 'status-visible', () {
-      expect(
-        find.text('保存成功'),
-        findsOneWidget,
-        reason: '保存完成后应显示成功提示',
-      );
+  testWidgets('ARCHIVE-01 receipt', (tester) async {
+    // 复用项目夹具，执行真实的保存和回读动作。
+    await acmCheck('E01', 'visible', () {
+      expect(find.text('保存成功'), findsOneWidget, reason: '保存后应出现成功提示');
+    });
+    await acmCheck('E02', 'stored', () {
+      expect(find.text('设置甲'), findsOneWidget, reason: '再次打开时应保留设置甲');
     });
   }, tags: ['acm-case-TC-FP001-001']);
 }
 ```
 
-用执行器的 `scan` 核对用例 ID、运行 ID 和断言引用。需要文件时，从扫描结果导出 JSON 或文档；新增、改名或删除测试后重新扫描。清单和映射无需人工或 Agent 维护，业务预期原文留在正式用例库。
+## 标记与证据
+
+- 直接在 `main` 中注册 `testWidgets`。名称首个词为目标平台内唯一且稳定的运行 ID。每条测试用一个字面量 `acm-case-<case_id>`，按模块和用例 ID 关联。动态注册、分组、变体或间接包装不能视作已扫描。需要跳过时使用字面量 `skip`。
+- JSON 保持 `1. 保存成功`、`2. 再次打开时保留设置甲` 等原有连续编号。`E01`、`E02`、`E100` 对应第 1、2、100 条预期。调序和增删必须按新语义重核序号。旧文件已有显式 `[E01]` 时按原 ID 兼容，新生成的用例不添加此标记或映射字段。
+- 复用执行器提供的 `acm_assertions.dart`。在测试回调内直接 `await acmCheck`，前两个参数均为字符串字面量。一个预期可有多个独立检查，断言 ID 在同一预期内唯一。同一检查的语义未变时保留断言 ID。每个关键 `expect` 提供可定位的中文 `reason`，失败原样抛出。仅有用例标签时不能声称逐项覆盖。
+- 用执行器 `scan` 复核实际入口及标记。运行时按原生事件报告通过、失败或未执行。未确认版本的普通编号、执行依据变化时仍可执行，覆盖待核对。历史证据保留原始解释。清单只能由扫描结果导出，禁止手工或由 Agent 另写对应表。
