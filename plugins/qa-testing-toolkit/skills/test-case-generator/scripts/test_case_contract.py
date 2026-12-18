@@ -20,7 +20,7 @@ TRACE_FIELDS = {
 CASE_FIELDS = BASE_FIELDS | TRACE_FIELDS
 LEGACY_FIELDS = {"design_methods", "bdd_scenario_id", "ddt_dataset_ids", "ddt_row_id"}
 META_FIELDS = {"program", "module", "platform", "source", "generated_at", "artifacts"}
-PLATFORMS = {"web": "web", "mobile": "app", "desktop": "pc", "api": "api"}
+PLATFORM_TAGS = frozenset({"web", "mobile", "desktop", "api"})
 PRIORITIES = ("P0", "P1", "P2", "P3")
 CASE_TYPES = {"功能用例", "移动端用例", "兼容性用例", "性能用例", "安全用例", "接口用例"}
 TITLE_RE = re.compile(r"^【([^【】\[\]/\n]+)】【([^【】\[\]/\n]+)】([^【】\n]+)，([^【】\n]+)$")
@@ -46,6 +46,14 @@ def strings(value, label: str) -> list[str]:
         text(item, label)
     require(len(value) == len(set(value)), f"{label} 不得重复")
     return value
+
+
+def valid_platforms(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    parts = value.split("|")
+    tags = set(parts)
+    return len(tags) == len(parts) and tags <= PLATFORM_TAGS
 
 
 def numbered(value, label: str) -> int:
@@ -94,9 +102,7 @@ def validate(payload) -> tuple[list[dict], str, list[str]]:
                         raise ValidationError(f"{key} 日期无效") from exc
             if "change_source" in metadata:
                 text(metadata["change_source"], "change_source")
-            platform_list = metadata["platform"].split("|")
-            require(set(platform_list) <= set(PLATFORMS) and len(platform_list) == len(set(platform_list)),
-                    "metadata.platform 无效")
+            require(valid_platforms(metadata["platform"]), "metadata.platform 无效")
         else:
             require(set(metadata) <= META_FIELDS | {"generation_strategy", "updated_at", "change_source"},
                     "旧版 metadata 含未知字段，停止以避免丢失内容")
@@ -125,7 +131,7 @@ def validate(payload) -> tuple[list[dict], str, list[str]]:
             text(case[key], f"{label}.{key}")
         tags = strings(case["tags"], f"{label}.tags")
         platform_tags = set(tags) - {"destructive"}
-        require(bool(platform_tags) and platform_tags <= set(PLATFORMS), f"{label} 平台 tag 无效")
+        require(bool(platform_tags) and platform_tags <= PLATFORM_TAGS, f"{label} 平台 tag 无效")
         require("destructive" not in tags or tags[-1] == "destructive", f"{label} destructive 必须放末尾")
         seen_platforms.update(platform_tags)
         require(case["priority"] in PRIORITIES, f"{label} 优先级无效")

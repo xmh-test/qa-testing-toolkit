@@ -15,6 +15,7 @@ SKILLS = Path(__file__).resolve().parents[1] / "plugins/qa-testing-toolkit/skill
 sys.path.insert(0, str(SKILLS / "test-case-generator/scripts"))
 from test_case_contract import ValidationError, validate, load_document, validate_summary
 
+REVIEW = SKILLS / "test-case-reviewer/scripts/validate_test_artifacts.py"
 EXPORT = SKILLS / "test-case-to-sheets/scripts/json_test_cases_to_excel.py"
 spec = importlib.util.spec_from_file_location("exporter", EXPORT)
 exporter = importlib.util.module_from_spec(spec)
@@ -40,6 +41,13 @@ def fixture():
             "expected": "1. 名称显示为「备份😀」\n2. 返回列表且无新增任务",
         }],
     }
+
+
+def legacy_v1():
+    cases = fixture()["cases"]
+    for key in ("case_id", "functional_point_id", "requirement_ids", "acceptance_criteria_ids"):
+        cases[0].pop(key)
+    return cases
 
 
 def legacy():
@@ -89,6 +97,7 @@ class ContractTests(unittest.TestCase):
 
     def test_invalid_structure(self):
         for key, value in (("priority", "P4"), ("tags", ["web", "web"]),
+                           ("tags", ["app"]), ("tags", ["pc"]),
                            ("functional_module", "未知模块"), ("directory", 32),
                            ("case_id", "TC-FP002-001"), ("requirement_ids", [])):
             with self.subTest(key=key), self.assertRaises(ValidationError):
@@ -122,10 +131,41 @@ class ContractTests(unittest.TestCase):
                 validate(doc)
 
     def test_v1(self):
-        doc = fixture()["cases"]
-        for key in ("case_id", "functional_point_id", "requirement_ids", "acceptance_criteria_ids"):
-            doc[0].pop(key)
-        self.assertEqual(validate(doc)[1], "1.0")
+        self.assertEqual(validate(legacy_v1())[1], "1.0")
+
+    def test_legacy_directory_still_required_and_matches_module(self):
+        for version, doc in (("1.0", legacy_v1()), ("2.0", legacy())):
+            case = doc[0] if version == "1.0" else doc["cases"][0]
+            for value in (None, "旧目录", "示例|web|其他模块"):
+                with self.subTest(version=version, directory=value):
+                    if value is None:
+                        del case["directory"]
+                    else:
+                        case["directory"] = value
+                    with self.assertRaises(ValidationError):
+                        validate(doc)
+
+    def test_review_v3_optional_directory_is_read_only(self):
+        doc = fixture()
+        case = doc["cases"][0]
+        del case["directory"]
+        doc["cases"].append(dict(case, case_id="TC-FP001-002",
+                                 title="【新建与编辑】【必填项不全】点击取消，返回列表且不创建任务"))
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "cases.json"
+            for directory, expected_code in (("旧分类，无需目录映射", 0), (32, 1)):
+                with self.subTest(directory=directory):
+                    doc["cases"][1]["directory"] = directory
+                    original = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+                    source.write_bytes(original)
+                    result = subprocess.run([sys.executable, str(REVIEW), str(source)],
+                                            capture_output=True, text=True)
+                    self.assertEqual(source.read_bytes(), original)
+                    self.assertEqual(result.returncode, expected_code, result.stderr)
+                    if expected_code:
+                        self.assertIn("directory", result.stderr)
+                    else:
+                        self.assertIn("V3.0，2 条", result.stdout)
 
     def test_api_and_risk_priority(self):
         doc = fixture()
@@ -195,7 +235,14 @@ class ExportTests(unittest.TestCase):
             with zipfile.ZipFile(target) as z:
                 root = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
                 ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
-                self.assertEqual(len(root.findall("s:sheetData/s:row", ns)), len(cases) + 1)
+                rows = root.findall("s:sheetData/s:row", ns)
+                self.assertEqual(len(rows), len(cases) + 1)
+                width = {"1.0": 10, "2.0": 14, "3.0": 14}[version]
+                for row in rows:
+                    self.assertEqual(len(row.findall("s:c", ns)), width)
+                self.assertEqual("".join(rows[0][2].itertext()), "所属目录")
+                for row, case in zip(rows[1:], cases):
+                    self.assertEqual("".join(row[2].itertext()), case.get("directory", ""))
                 self.assertIn("备份😀", "".join(root.itertext()))
 
     def test_v3_and_v2_roundtrip(self):
@@ -210,10 +257,7 @@ class ExportTests(unittest.TestCase):
         old = fixture()
         old["cases"][0]["directory"] = "历史|其他|无效"
         self.run_export(old)
-        v2 = legacy()
-        del v2["cases"][0]["directory"]
-        with self.assertRaises(ValidationError):
-            validate(v2)
+        self.assertEqual(validate(old)[0][0]["directory"], "历史|其他|无效")
 
     def test_p3_roundtrip_and_style(self):
         doc = fixture()
@@ -233,10 +277,7 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(fill.find("s:patternFill/s:fgColor", ns).attrib["rgb"], "FFE7E6E6")
 
     def test_v1_roundtrip(self):
-        doc = fixture()["cases"]
-        for key in ("case_id", "functional_point_id", "requirement_ids", "acceptance_criteria_ids"):
-            doc[0].pop(key)
-        self.run_export(doc)
+        self.run_export(legacy_v1())
 
     def test_windows_newlines_and_special_characters(self):
         doc = fixture()

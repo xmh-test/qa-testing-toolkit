@@ -10,7 +10,7 @@ from case_scope import discover, folder_identity, select
 from check_case_links import check_links
 from check_case_update import compare
 from read_review_feedback import analyze, feedback_path
-from test_case_contract import ValidationError
+from test_case_contract import ValidationError, validate
 from skill_trial import sample
 
 GEN = SKILLS / "test-case-generator"
@@ -50,6 +50,31 @@ class Maintenance(unittest.TestCase):
         for paths in (["20261101.json","a20261101.json"],["a/20260101.json","b/20260102.json"],
                       ["20261301.json","20261102.json"], ["20260101_20260202.json","20261003.json"]):
             self.assertIsNone(select(paths))
+
+    def test_platforms_agree_in_discovery_and_validation(self):
+        path = self.root / "项目" / "模块" / "cases.json"
+        case = self.doc["cases"][0]
+        case["directory"] = "旧项目|app|旧模块"
+        for value in ("web", "mobile", "desktop", "api", "mobile|desktop"):
+            with self.subTest(platform=value):
+                self.doc["metadata"]["platform"] = value
+                case["tags"] = value.split("|")
+                validate(self.doc)
+                write(path, self.doc)
+                result = discover(self.root, "项目", "模块")
+                self.assertEqual(result["errors"], [])
+                self.assertEqual([m["platform"] for m in result["modules"]], [value])
+
+        case["tags"] = ["mobile"]
+        for value in ("app", "pc", "all", "mobile|pc", "mobile|mobile", "mobile|", None):
+            with self.subTest(platform=value):
+                self.doc["metadata"]["platform"] = value
+                with self.assertRaisesRegex(ValidationError, "metadata[.]platform"):
+                    validate(self.doc)
+                write(path, self.doc)
+                result = discover(self.root, "项目", "模块")
+                self.assertEqual(result["modules"], [])
+                self.assertEqual(result["errors"][0]["error"], "平台无效")
 
     def test_scope_and_fields(self):
         result = compare(self.before,self.after,allow_id=["other"])

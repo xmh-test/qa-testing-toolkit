@@ -12,7 +12,7 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
-from test_case_contract import PLATFORMS, no_duplicate_keys, require
+from test_case_contract import no_duplicate_keys, require, valid_platforms
 from check_case_links import folder_identity, material_paths
 
 
@@ -64,8 +64,7 @@ def discover(root, project=None, module=None, platform=None):
                 require(doc.get("schema_version") == "3.0" and isinstance(doc["cases"], list)
                         and isinstance(meta, dict), "需要 V3 用例对象")
                 target = meta.get("platform")
-                require(isinstance(target, str) and set(target.split("|")) <= set(PLATFORMS)
-                        and len(target.split("|")) == len(set(target.split("|"))), "平台无效")
+                require(valid_platforms(target), "平台无效")
                 if not platform or target == platform:
                     groups[program, mod, target][rel] = meta
             except (OSError, ValueError) as exc:
