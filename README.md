@@ -54,6 +54,10 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 [查看完整变更日志](CHANGELOG.md)
 
+### 0.10.1 · 统一平台标签校验与版本发布规则
+
+模块识别和用例校验共用平台标签规则，已有用例无需迁移。补充评审只读和 Excel 导出兼容性测试。今后每次向 `main` 推送新提交，都要同步更新插件版本号、变更日志和 README。
+
 ### 0.10.0 · 用例增量维护、评审反馈与 Flutter 断言关联
 
 新建 V3 用例省去 `directory`，旧文件仍可校验和导出。支持检查局部修改、按需读取评审评论。Flutter 测试在文件头记录用例版本，按原有数字序号关联预期，无需改写用例 JSON。
@@ -61,10 +65,6 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 ### 0.9.2 · 从 Flutter 测试源码发现用例和断言
 
 新增 Flutter 源码扫描规则。用 `acm-case-<case_id>` 标记测试入口，用 `acmCheck` 关联断言。执行器从源码生成清单，项目无需手工维护对应表。
-
-### 0.9.1 · Flutter 逐项断言与原生证据
-
-关键断言用中文 `reason` 说明未满足的业务预期。报告按原生执行证据区分断言通过、失败和未执行，重试记录按次保留。
 
 ## 技能命名
 
@@ -116,6 +116,7 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 ```text
 .
+├── AGENTS.md
 ├── CHANGELOG.md
 ├── .agents/plugins/marketplace.json
 └── plugins/qa-testing-toolkit/
