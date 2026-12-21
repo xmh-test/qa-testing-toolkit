@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in, read-only V3 reference checks within an explicit local content root."""
+"""Opt-in, read-only V3/V4 reference checks within an explicit local content root."""
 from __future__ import annotations
 
 import argparse
@@ -66,6 +66,14 @@ def check_links(cases: Path, root: Path, summary: Path | None = None) -> tuple[d
     require(root.is_dir(), "内容根目录必须是目录")
     cases = Path(os.path.abspath(cases))
     require(cases.is_relative_to(root), "用例 JSON 必须位于内容根目录内")
+    if cases.is_dir() or cases.name == "module.json":
+        from test_case_contract import read_input
+        data = read_input(cases, root)
+        if data.version == "4.0":
+            if summary is not None:
+                require(data.linked.get("summary") == Path(summary).absolute(), "指定总结与 metadata.artifacts.summary 不一致")
+            return data.linked, data.warnings
+        cases = data.path
     cases_path = cases.relative_to(root).as_posix()
     document = json.loads(content_path(root, cases_path).read_text(encoding="utf-8"),
                           object_pairs_hook=no_duplicate_keys)
@@ -121,6 +129,8 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         print(f"关联检查失败：{exc}", file=sys.stderr)
         return 1
+    if args.cases.is_dir():
+        args.cases /= "module.json"
     project, module = folder_identity(Path(os.path.abspath(args.cases)).relative_to(args.root.resolve()).as_posix())
     print(f"按目录识别 {project} / {module}")
     for key, path in linked.items():

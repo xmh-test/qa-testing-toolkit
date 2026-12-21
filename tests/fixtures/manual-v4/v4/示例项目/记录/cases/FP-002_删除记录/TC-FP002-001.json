@@ -1,0 +1,34 @@
+{
+  "acceptance_criteria_ids": [
+    "AC-002"
+  ],
+  "backend_required": false,
+  "case_id": "TC-FP002-001",
+  "case_type": "功能用例",
+  "cleanup": [
+    "恢复隔离样本"
+  ],
+  "destructive": true,
+  "functional_point_id": "FP-002",
+  "platforms": [
+    "desktop"
+  ],
+  "precondition": [
+    "隔离环境中已有临时记录"
+  ],
+  "priority": "P0",
+  "requirement_ids": [
+    "REQ-002"
+  ],
+  "steps": [
+    {
+      "action": "删除临时记录",
+      "expected": "出现删除成功提示"
+    },
+    {
+      "action": "重新打开列表",
+      "expected": "原编号已消失"
+    }
+  ],
+  "title": "【删除记录】【临时数据】删除记录，列表不再显示该条"
+}

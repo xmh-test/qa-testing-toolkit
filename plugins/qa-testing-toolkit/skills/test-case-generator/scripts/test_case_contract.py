@@ -10,6 +10,8 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 BASE_FIELDS = {
     "title", "tags", "priority", "case_type",
     "precondition", "steps", "expected", "functional_module",
@@ -180,15 +182,45 @@ def validate(payload) -> tuple[list[dict], str, list[str]]:
     return cases, version, warnings
 
 
+def read_input(path, root=None):
+    """Shared CLI reader. Keep the V1–V3 contract for explicit legacy validation."""
+    from case_v4 import CaseSet, is_v3, json_file, read_v4
+    path = Path(path).absolute()
+    if root:
+        from check_case_links import content_path
+        boundary = Path(root).resolve(strict=True)
+        content_path(boundary, path.relative_to(boundary).as_posix())
+    require(not path.is_symlink(), f"{path} 禁止符号链接")
+    if path.is_dir():
+        entry = path / "module.json"
+        if not entry.exists():
+            from case_v4 import legacy_entries
+            found = list(legacy_entries(path))
+            require(len(found) == 1, f"{path} 需要唯一 V3 用例文件或 V4 module.json，候选 {found}")
+            path = found[0]
+        else:
+            path = entry
+    if path.parent.parent.name == "cases" and (path.parent.parent.parent / "module.json").is_file():
+        return read_v4(path, root)
+    data = json_file(path)
+    if not is_v3(data) and (path.name == "module.json" or isinstance(data, dict) and (
+            "case_id" in data or data.get("schema_version") == "4.0")):
+        return read_v4(path, root)
+    if is_v3(data) and path.name != "module.json" and (path.parent / "module.json").exists():
+        raise ValidationError(f"{path} 与 module.json 并存，请核对入口")
+    cases, version, warnings = validate(data)
+    return CaseSet(version, path, cases, data.get("metadata", {}) if isinstance(data, dict) else {}, warnings=warnings)
+
+
 def load_document(path: Path) -> tuple[list[dict], str, list[str]]:
-    with path.open(encoding="utf-8") as stream:
-        return validate(json.load(stream, object_pairs_hook=no_duplicate_keys))
+    data = read_input(path)
+    return data.cases, data.version, data.warnings
 
 
 def validate_summary(path: Path, cases: list[dict]) -> None:
     """Check the default summary structure and final counts, not semantic coverage."""
     summary = path.read_text(encoding="utf-8")
-    template = (Path(__file__).resolve().parents[1] / "references/test_case_template.md").read_text(encoding="utf-8")
+    template = (Path(__file__).resolve().parents[1] / "references/test_case_template_v3.md").read_text(encoding="utf-8")
     headings = re.findall(r"^## .+$", template, re.MULTILINE)
     require(re.findall(r"^## .+$", summary, re.MULTILINE) == headings, "总结二级章节与默认模板不一致")
     for heading in headings:
@@ -221,21 +253,58 @@ def validate_summary(path: Path, cases: list[dict]) -> None:
             "总结不得同时包含三等级与四等级优先级统计")
 
 
+def display_case(row):
+    print(f"\n{row['case_id']}  {row['title']}")
+    for name, label in (("precondition", "前置条件"), ("steps", "操作与预期"), ("cleanup", "清理操作")):
+        if row.get(name):
+            print(label)
+            for i, item in enumerate(row[name], 1):
+                if name == "steps":
+                    print(f"  {i}. {item['action']}\n     预期 {item['expected']}")
+                else:
+                    print(f"  {i}. {item}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="检查用例数据协议，不代替业务评审")
-    parser.add_argument("cases")
-    parser.add_argument("--summary", help="检查默认模板总结的章节、表头和最终数量")
+    parser.add_argument("cases", type=Path)
+    parser.add_argument("--root", type=Path, help="解析材料路径的仓库根目录")
+    parser.add_argument("--summary", type=Path, help="核对完整模块总结")
+    parser.add_argument("--json", action="store_true", help="输出结构化校验结果")
+    parser.add_argument("--compat", action="store_true", help="只读预览宽松 V3，保留原文和待核对项")
+    parser.add_argument("--details", action="store_true", help="展示 V4 步骤和独立的清理操作")
     args = parser.parse_args()
+    if args.details and (args.json or args.compat):
+        parser.error("--details 与 --json、--compat 分开使用")
     try:
-        cases, version, warnings = load_document(Path(args.cases))
+        if args.compat:
+            from legacy_v3 import preview
+            result = preview(args.cases)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return int(bool(result["errors"]))
+        data = read_input(args.cases, args.root)
+        cases, version, warnings = data.cases, data.version, data.warnings
+        require(not args.details or version == "4.0", "--details 需要 V4 输入")
         if args.summary:
-            validate_summary(Path(args.summary), cases)
+            if version == "4.0":
+                from v4_summary import check_summary
+                check_summary(data, args.summary)
+            else:
+                validate_summary(args.summary, cases)
     except (OSError, ValueError) as exc:
         print(f"校验失败：{exc}", file=sys.stderr)
         return 1
+    if args.json:
+        print(json.dumps(data.report(), ensure_ascii=False, indent=2))
+        return 0
     print(f"结构校验通过：V{version}，{len(cases)} 条，优先级 {dict(Counter(c['priority'] for c in cases))}")
     for warning in warnings:
         print(f"警告：{warning}")
+    if args.details:
+        for row in cases:
+            display_case(row)
+    if version == "4.0" and data.single:
+        print("仅校验单条内容与路径，未核对模块重复 ID 或关联材料。")
     if args.summary:
         print("默认总结模板与最终数量检查通过。")
     print("业务覆盖、规则来源、分类粒度与总结一致性仍需语义评审。")

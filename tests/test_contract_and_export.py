@@ -182,7 +182,7 @@ class ContractTests(unittest.TestCase):
                 load_document(path)
 
     def test_summary_structure_and_counts(self):
-        template = (SKILLS / "test-case-generator/references/test_case_template.md").read_text()
+        template = (SKILLS / "test-case-generator/references/test_case_template_v3.md").read_text()
         valid = (template.replace("| 用例总数 | |", "| 用例总数 | 1 |")
                  .replace("| 最终用例数 | |", "| 最终用例数 | 1 |")
                  .replace("| P0 / P1 / P2 / P3 | |", "| P0 / P1 / P2 / P3 | 0 / 1 / 0 / 0 |"))
@@ -201,7 +201,7 @@ class ContractTests(unittest.TestCase):
                     validate_summary(path, fixture()["cases"])
 
     def test_p3_summary_and_historical_counts(self):
-        template = (SKILLS / "test-case-generator/references/test_case_template.md").read_text()
+        template = (SKILLS / "test-case-generator/references/test_case_template_v3.md").read_text()
         summary = (template.replace("| 用例总数 | |", "| 用例总数 | 1 |")
                    .replace("| 最终用例数 | |", "| 最终用例数 | 1 |")
                    .replace("| P0 / P1 / P2 / P3 | |", "| P0 / P1 / P2 / P3 | 0 / 0 / 0 / 1 |"))

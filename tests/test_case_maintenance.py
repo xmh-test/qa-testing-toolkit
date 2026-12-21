@@ -40,11 +40,11 @@ class Maintenance(unittest.TestCase):
             path = write(self.root/rel/name, doc)
         write(self.root/rel/"config.json", {"enabled": True})
         write(self.root/rel/"ios.json", {"schema_version":"3.0", "metadata":{"platform":"mobile"}, "cases":[]})
-        rows = discover(self.root, "目录项目", "目标模块", "web")
+        rows = discover(self.root, "目录项目", "目标模块", "web", legacy_batches=True)
         self.assertEqual(rows["modules"][0]["current"], rel+name)
         self.assertEqual(check_links(path,self.root)[0], {})
         write(self.root/rel/"不明确.json",doc)
-        self.assertEqual(discover(self.root,"目录项目","目标模块","web")["modules"][0]["status"],"ambiguous")
+        self.assertEqual(discover(self.root,"目录项目","目标模块","web",legacy_batches=True)["modules"][0]["status"],"ambiguous")
         self.assertEqual(folder_identity("abc.json"), ("未分类", "abc"))
         self.assertEqual(folder_identity("test_cases/a/f.json"), ("未分类","a"))
         for paths in (["20261101.json","a20261101.json"],["a/20260101.json","b/20260102.json"],
@@ -92,10 +92,10 @@ class Maintenance(unittest.TestCase):
             write(path/f"{day}.json", self.doc)
             (path/f"{day}.md").write_text("依据", encoding="utf-8")
             (path/f"{day}-总结.md").write_text("总结", encoding="utf-8")
-        row, = discover(self.root, "项目")["modules"]
+        row, = discover(self.root, "项目", legacy_batches=True)["modules"]
         self.assertEqual(row["materials"], {"source":"项目/模块/20261102.md", "summary":"项目/模块/20261102-总结.md"})
         (path/"20261102.md").unlink()
-        row, = discover(self.root, "项目")["modules"]
+        row, = discover(self.root, "项目", legacy_batches=True)["modules"]
         self.assertEqual(row["status"], "invalid_reference")
         self.assertTrue(row["current"].endswith("20261102.json"))
 
@@ -122,7 +122,7 @@ class Maintenance(unittest.TestCase):
 
     def test_trace_and_counts(self):
         path = self.root/"summary.md"
-        raw = (GEN/"references/test_case_template.md").read_text()
+        raw = (GEN/"references/test_case_template_v3.md").read_text()
         summary = (raw.replace("| 用例总数 | |","| 用例总数 | 1 |")
                    .replace("| 最终用例数 | |","| 最终用例数 | 1 |")
                    .replace("| P0 / P1 / P2 / P3 | |","| P0 / P1 / P2 / P3 | 0 / 1 / 0 / 0 |")

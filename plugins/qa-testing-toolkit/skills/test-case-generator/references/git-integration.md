@@ -1,25 +1,30 @@
-# Git 与 Agent Case Manager 接入
+# 用例仓库接入与差异核对
 
-用户要求 Git 操作或将用例接入内容仓库时读取。本地生成/更新默认只维护文件；git add、commit、push 分别按用户明确要求执行，交付说明记录实际范围与结果。
+只有用户要求接入或操作 Git 时读取。普通生成、增量更新、评审、导出和试转换都只处理本地材料。暂存、提交、推送分别遵循用户授权。涉及真实仓库先说明范围和影响，得到确认再操作。应用代码与用例内容分仓管理。
 
-## 仓库、分支与模块
+## 确认输入
 
-- 应用代码仓库与用例内容仓库独立。先核实目标路径、远端和当前分支，用例仓库可以包含多个项目和模块。
-- 从项目配置取得输入和反馈分支，二者独立。每个输入分支可有不同的反馈分支，只有用户明确要求处理评论才读反馈。
-- 平台按仓库相对路径识别项目和模块。忽略可选的 test_cases/ 或 4-test_cases/ 等数字前缀用例根目录，后续前两级分别是项目、模块，更深目录不参与分类。只有一级目录时以它为模块，根目录文件取文件主名，项目均为“未分类”。平台以 metadata.platform 为准。保留现有 metadata，不依据旧目录字段或相似名称切换模块。
-- 在技能目录执行 `python3 scripts/case_scope.py --root <用例仓库根目录>`，可按 `--project`、`--module` 和 `--platform` 限定范围。按内容发现 V3。每组只有一个候选时选用它。同目录多文件须都含唯一可解析的日期且最新时间唯一，支持 YYYYMMDD、YYYYMMDD_HHMMSS、YYYY-MM-DD、YYYY-MM-DD_HH-mm-ss。跨目录、日期缺失或最新并列需确认。存在错误或歧义时不覆盖受影响的原文件。
-- 选定批次后，脚本根据该 JSON 的 metadata.source 和 metadata.artifacts.summary 输出 materials 中的实际关联路径。缺失或引用冲突时报告错误，避免回退至旧批次。核对平台当前路径，发现手动移除、注册路径不同或映射异常时先确认。候选还需通过结构和语义校验。
+1. 核实仓库、远端、输入分支和来源提交。用 `git status --short --untracked-files=all`、`git diff --cached --name-status`、`git rev-parse HEAD` 记录原有改动和基线。工作区与基线不同要单独记录。只在用户明确要求读评论时使用[反馈说明](review-feedback.md)。
+2. 用 `python3 scripts/case_scope.py --root "$REPO" --project "$PROJECT" --module "$MODULE"` 确认唯一入口和材料。跳过可选的 `test_cases/` 或 `4-test_cases/`，再取项目和模块。V4 以 `module.json` 和 `cases/` 为准，平台汇总所有用例的适用端。V3 按汇总 JSON 内容发现。入口冲突先停止该模块。仅在明确处理旧批次时使用 `--legacy-batches`。
+3. 按[协议](test_case_schema_v4.md)核对本地引用，`python3 scripts/check_case_links.py "$ENTRY" --root "$REPO"`。只解析仓库内唯一目标。文字和网址按原文保留。无需新增需求。外部绝对路径不读取。已有来源和总结应在同一输入提交中可访问。
 
-## 关联文件与总结模式
+## 分辨预期差异
 
-1. 确定当前模块实际 JSON、需求、总结路径。新建使用稳定文件名，更新沿用已确认文件；`metadata.artifacts.summary` 指向实际总结或为 null。
-2. 关联路径按 [V3 协议](test_case_schema_v3.md) 解析。优先使用相对 JSON 所在目录的明确引用，使用可选 `scripts/check_case_links.py <JSON> --root <用例仓库根目录>` 核对本地关联。summary 和 source 指定的仓库内文件必须在同一输入提交中可读，避免只有本地文件或被忽略文件。
-3. 外部 URL、绝对本机路径和文字需求只保留来源说明。要在系统中捕获其内容，先按用户授权把所需文本保存到用例仓库并更新引用，然后核对实际输入提交。未完成时报告“来源信息已保留，内容未捕获”。
-4. 总结默认遵循现有模板并运行数据/总结校验。用户要求自定义结构时，交付中说明人工核对范围，接入时选择“自定义总结（人工核对）”。仅 JSON 时选择对应模式；核对已有模块模式后再处理，保留用户已确认的设置。
+用 `generate_cases.py --dry-run` 预览写入、删除和功能点目录更名，保留本次允许的 ID 与文件列表。用[增量检查](incremental-update.md)核对更新前后的内容。改一条预期通常只改一个 JSON。新增、删除或修改追溯、优先级时复核总结。目录更名应保持 ID 集合及未修改的内容一致。
 
-## 获授权的 Git 操作
+```sh
+git status --short --untracked-files=all
+git diff --name-status --find-renames
+git ls-files --others --exclude-standard
+```
 
-- 先核对工作区现有差异，只处理本次明确范围。提交前检查 JSON、实际关联文件及其在目标提交中的解析结果，说明纳入和遗漏原因；避免将其他模块或应用代码混入。
-- 用户只要求本地更新时交付文件。用户明确要求 add、commit 或 push 时，按所要求的步骤继续并记录结果；提交成功才列 SHA，推送成功才声明已推送。
-- 推送拒绝、分支变化或结果未知时先核查实际状态，保留已成功结果。涉及冲突或他人改动时按事实处理，不用强推覆盖。
-- 读取系统评审意见时另读 [评审反馈处理](review-feedback.md)，按该流程核对目标版本及意见。系统反馈写入成功与 Agent 读取、处理分别报告。
+未跟踪的新文件不会出现在普通 diff 中。逐个核对新增文件和删除路径，特别留意其他模块、原有暂存改动、迁移报告及临时输出。获得暂存授权后只传确认过的新旧文件路径，不能将无关文件整目录加入。
+
+```sh
+git add -A -- "$OLD_PATH" "$NEW_PATH"
+git diff --cached --name-status --find-renames=100%
+git diff --cached --check
+git diff --cached -- "$MODULE_PATH"
+```
+
+检查 A、D、M 和 R 涉及的每个路径。相似模板也可能被误判为更名。上面只识别内容完全相同的文件，修改过的更名会显示为删除加新增，按 ID 核实。若暂存区已有无关改动，保留原状，避免扩入本次提交。迁移切换须一次提交完整模块，避免双入口或半套文件。按授权记录提交 SHA 和推送结果，遇到冲突、拒绝或状态未知先核实，禁止强推覆盖。

@@ -1,0 +1,23 @@
+{
+  "case_id": "TC-SMOKE-001",
+  "case_type": "功能用例",
+  "destructive": false,
+  "functional_point_id": "FP-001",
+  "platforms": [
+    "web"
+  ],
+  "precondition": [
+    "空数据集"
+  ],
+  "priority": "P2",
+  "steps": [
+    {
+      "action": "打开空列表",
+      "expected": "出现空状态"
+    }
+  ],
+  "tags": [
+    "冒烟"
+  ],
+  "title": "冒烟检查空列表"
+}

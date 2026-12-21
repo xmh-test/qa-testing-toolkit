@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare V3 snapshots by ID before replacing any files. Never write to the inputs."""
+"""Compare V3 or V4 snapshots by ID before replacing any files. Never write to the inputs."""
 from __future__ import annotations
 
 import argparse
@@ -10,14 +10,13 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
-from test_case_contract import CASE_FIELDS, no_duplicate_keys, require, validate, validate_summary
+from case_v4 import FIELDS
+from test_case_contract import read_input, CASE_FIELDS, require, validate_summary
 
 
-def read(path):
-    doc = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_duplicate_keys)
-    cases, version, warnings = validate(doc)
-    require(version == "3.0", "增量检查仅面向 V3，请单独处理历史格式升级")
-    return doc["metadata"], {c["case_id"]: c for c in cases}, warnings
+def legacy_snapshot(data):
+    require(data.version == "3.0", "增量检查支持 V3 和 V4，请单独处理其他历史格式")
+    return data.metadata, {c["case_id"]: c for c in data.cases}, data.warnings
 
 
 def identity(case):
@@ -63,9 +62,80 @@ def check_trace(summary, cases, deleted):
     return errors
 
 
-def compare(before, after, *, allow_id=(), allow_field=(), history=(), summary=None):
-    meta, old, warnings = read(before)
-    new_meta, new, notes = read(after)
+def v4_identity(row):
+    return json.dumps([row.get(k) for k in ("precondition", "steps", "cleanup")],
+                      ensure_ascii=False, sort_keys=True)
+
+
+def compare_v4(left, right, allow_id, allow_field, history, summary):
+    from case_v4 import canonical
+    from generate_cases import historical_ids, next_id
+    from v4_summary import check_summary, retired, section
+
+    require(left.version == right.version == "4.0", "跨协议对比请使用迁移工具")
+    require(not left.single and not right.single, "增量检查需要完整模块")
+    old = {c["case_id"]: canonical(c) for c in left.cases}
+    new = {c["case_id"]: canonical(c) for c in right.cases}
+    added, deleted = sorted(new.keys() - old.keys()), sorted(old.keys() - new.keys())
+    shared = sorted(old.keys() & new.keys())
+    fields = {cid: sorted(k for k in old[cid].keys() | new[cid].keys()
+                          if old[cid].get(k) != new[cid].get(k))
+              for cid in shared if old[cid] != new[cid]}
+    moved = {cid: [left.paths[cid], right.paths[cid]] for cid in shared
+             if left.paths[cid] != right.paths[cid]}
+    errors = []
+    if allow_id:
+        touched = set(added + deleted) | fields.keys() | moved.keys()
+        errors.extend(f"超出范围 {cid}" for cid in sorted(touched - set(allow_id)))
+    if allow_field:
+        errors.extend(f"{cid} 字段超出范围 {name}" for cid, names in fields.items()
+                      for name in sorted(set(names) - set(allow_field)))
+        if added or deleted or moved:
+            errors.append("仅允许修改字段，实际发生了新增、移动或删除")
+    previous = historical_ids(history)
+    if left.linked.get("summary"):
+        previous.update(retired(left.linked["summary"].read_text(encoding="utf-8")))
+    for cid in added:
+        fp = new[cid]["functional_point_id"]
+        limit = next_id(fp, old.keys() | previous)
+        prefix, high = limit.rsplit("-", 1)
+        numeric = re.fullmatch(re.escape(prefix) + r"-(\d+)", cid)
+        if cid in previous or (numeric and int(numeric[1]) < int(high)):
+            errors.append(f"疑似复用历史编号或未追加 ID {cid}")
+    originals = defaultdict(set)
+    for cid in deleted + list(fields):
+        originals[v4_identity(old[cid])].add(cid)
+    for cid in added + list(fields):
+        if cid in old and v4_identity(old[cid]) == v4_identity(new[cid]):
+            continue
+        matches = originals[v4_identity(new[cid])] - {cid}
+        if matches:
+            errors.append(f"疑似重新编号 {', '.join(sorted(matches))} → {cid}")
+    warnings = left.warnings + right.warnings
+    path = summary or right.linked.get("summary")
+    checked = False
+    if path and (summary or section(path.read_text(encoding="utf-8"))):
+        check_summary(right, path)
+        checked = True
+    elif path:
+        warnings.append(f"自定义总结请人工核对 {path}")
+    meta = sorted(k for k in left.metadata.keys() | right.metadata.keys()
+                  if left.metadata.get(k) != right.metadata.get(k))
+    if allow_field and meta:
+        errors.append("仅允许修改用例字段，模块引用发生改变")
+    return dict(before=len(old), after=len(new), added=added, deleted=deleted, modified=fields,
+                moved=moved, unchanged=len(shared)-len(fields),
+                priorities=dict(Counter(c["priority"] for c in new.values())), metadata=meta,
+                summary_checked=checked, warnings=warnings, errors=errors)
+
+
+def compare(before, after, *, allow_id=(), allow_field=(), history=(), summary=None,
+            before_root=None, after_root=None):
+    left, right = read_input(before, before_root), read_input(after, after_root)
+    if "4.0" in (left.version, right.version):
+        return compare_v4(left, right, allow_id, allow_field, history, summary)
+    meta, old, warnings = legacy_snapshot(left)
+    new_meta, new, notes = legacy_snapshot(right)
     errors = []
     for key in ("program", "module", "platform", "generated_at"):
         if meta[key] != new_meta[key]:
@@ -84,7 +154,7 @@ def compare(before, after, *, allow_id=(), allow_field=(), history=(), summary=N
             errors.append("仅允许修改字段，实际发生了新增或删除")
     previous = defaultdict(set)
     for path in history:
-        version, data, _ = read(path)
+        version, data, _ = legacy_snapshot(read_input(path))
         require(all(meta[key] == version[key] for key in ("program", "module", "platform")),
                 "历史文件模块身份不匹配")
         for cid in data:
@@ -123,7 +193,9 @@ def main():
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("--allow-id", action="append", default=[])
-    parser.add_argument("--allow-field", choices=sorted(CASE_FIELDS | {"directory"}), action="append", default=[])
+    parser.add_argument("--allow-field", choices=sorted(FIELDS | CASE_FIELDS | {"directory"}), action="append", default=[])
+    parser.add_argument("--before-root", type=Path, help="原始快照的内容根目录")
+    parser.add_argument("--after-root", type=Path, help="候选快照的内容根目录")
     parser.add_argument("--history", action="append", type=Path, default=[])
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--json", action="store_true")
@@ -140,6 +212,8 @@ def main():
         print(f"原用例 {result['before']} 条，更新后 {result['after']} 条，未变化 {result['unchanged']} 条")
         for key, label in (("added", "新增"), ("deleted", "删除"), ("modified", "修改")):
             print(label, len(result[key]), json.dumps(result[key], ensure_ascii=False))
+        if result.get("moved"):
+            print("移动", result["moved"])
         print("metadata 变化", result["metadata"], "优先级", result["priorities"])
         for msg in result["warnings"] + result["errors"]:
             print(msg)

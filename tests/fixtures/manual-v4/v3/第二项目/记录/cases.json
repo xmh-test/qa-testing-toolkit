@@ -1,0 +1,35 @@
+{
+  "schema_version": "3.0",
+  "metadata": {
+    "program": "第二项目",
+    "module": "记录",
+    "platform": "desktop",
+    "generated_at": "2026-04-01 10:00:00",
+    "source": "合成依据",
+    "artifacts": {
+      "summary": null
+    }
+  },
+  "cases": [
+    {
+      "case_id": "TC-FP001-001",
+      "functional_point_id": "FP-001",
+      "functional_module": "记录",
+      "title": "【查看记录】【已有记录】打开记录，显示名称和编号",
+      "priority": "P1",
+      "case_type": "功能用例",
+      "requirement_ids": [
+        "REQ-001"
+      ],
+      "acceptance_criteria_ids": [
+        "AC-001"
+      ],
+      "tags": [
+        "desktop"
+      ],
+      "precondition": "1. 已有一条示例记录",
+      "steps": "1. 打开记录",
+      "expected": "1. 显示编号"
+    }
+  ]
+}

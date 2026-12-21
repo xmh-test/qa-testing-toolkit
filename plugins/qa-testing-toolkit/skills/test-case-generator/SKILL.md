@@ -1,6 +1,6 @@
 ---
 name: test-case-generator
-description: 按需求、PRD 或 UI 依据设计和增量修订测试用例，生成可追溯的 JSON 和中文总结。用户明确要求时读取用例评审评论。
+description: 按需求、PRD 或 UI 依据设计和增量修订测试用例，默认按模块生成手工用例 V4 单条 JSON 和中文总结，兼容 V3 读取及显式试转换。用户明确要求时读取用例评审评论。
 ---
 
 # 测试用例生成与更新
@@ -10,21 +10,31 @@ description: 按需求、PRD 或 UI 依据设计和增量修订测试用例，�
 ## 按任务选择流程
 
 - **仅查看评论**或明确要求按评审反馈修订时，先读[评审反馈处理](references/review-feedback.md)。只查看时报告意见后结束。其他任务不读取反馈。
-- **局部修改**先读目标、变更依据及[增量检查](references/incremental-update.md)。用户的明确修订可以直接作为依据。只加载受影响字段的[用例规范](references/common_case_rules.md)和必要的[数据协议](references/test_case_schema_v3.md)。保留已有有效范围、编号、未涉及内容和创建时间。单纯措辞或优先级调整无需重读全套专项。
+- **局部修改**先读目标、变更依据及[增量检查](references/incremental-update.md)。用户的明确修订可以直接作为依据。只加载受影响字段的[用例规范](references/common_case_rules.md)和对应的[V4](references/test_case_schema_v4.md)或[V3](references/test_case_schema_v3.md)协议。保留已有有效范围、编号、未涉及内容和创建时间。单纯措辞或优先级调整无需重读全套专项。
 - **新建、扩展或改变业务行为**按下方设计流程覆盖新增或受影响的功能点。完全没有需求来源时说明缺少的输入，局部未知时先完成确定部分。
-- **仓库接入或 Git 操作**按[Git 与项目接入](references/git-integration.md)核对实际模块、批次和引用。接入不自动启用评论、提交或推送。
+- **仓库接入或 Git 操作**按[Git 与项目接入](references/git-integration.md)核对实际模块、分支和引用。默认不读取评论、不执行 Git 操作。
+- **迁移**仅在用户明确要求时读取[迁移说明](references/migration.md)，先预检再输出隔离副本。普通更新保留原格式。多个有效入口先暂停该模块。
 
 ## 设计与覆盖
 
 1. 确认项目、模块、平台及需求版本。仅有设计稿时由同插件 `test-ui-designer` 提取测试依据。按 `../test-ui-designer/references/source-reading.md` 核对平台与页面总览，复用有效依据并补齐缺口。
 2. 按[功能点追溯](references/functional_point_profile.md)建立需求、验收标准和功能点对应关系。根据[风险设计](references/risk-design.md)和[场景扩展入口](references/extensions/index.md)确定产品、端、架构和能力，仅加载适用扩展。核对关键操作的独立结果、异常、恢复和数据保护。
-3. 按[用例规范](references/common_case_rules.md)和[V3 协议](references/test_case_schema_v3.md)设计。规则未知保留候选，环境未就绪且判据明确的用例保留并标待准备。涉及产品决策或多来源冲突时读[确认与证据](references/confirmation-and-evidence.md)，合并同类问题，每批最多 10 项。
+3. 按[用例规范](references/common_case_rules.md)和[V4 协议](references/test_case_schema_v4.md)设计。规则未知保留候选，环境未就绪且判据明确的用例保留并标待准备。涉及产品决策或多来源冲突时读[确认与证据](references/confirmation-and-evidence.md)，合并同类问题，每批最多 10 项。
 4. 大模块先确定范围及编号，再按功能点分批生成和检查。合并后跨批去重，反查遗漏、优先级和所有范围内的验收标准及平台。已有 ID 沿用，新增追加，删除不复用。
 
 ## 产物与验证
 
-- 优先沿用已确认的 JSON、总结及目录。新模块按用户指定根目录、输入所在 `4-test_cases` / `test_cases`、工作区已有 `4-test_cases`、最后 `test_cases` 的顺序选择，默认置于 `{根目录}/{项目}/{模块}/`。稳定文件名为 `测试用例.json` 和 `{模块}_测试用例总结.md`，不自动创建时间戳目录。普通本地任务的多个候选无法区分时先确认，接入项目按平台规则选批次。
-- JSON 是明细来源。默认总结按[模板](references/test_case_template.md)保留章节和表头，使用实际统计和追溯，避免复制明细。新建仅 JSON 时 `metadata.artifacts.summary` 为 null。局部更新只同步受影响的已有总结。历史格式升级另存 V3。用户指定其他格式时不强加 JSON、总结、需求分析、测试计划或 Excel。
-- 在技能目录运行 `python3 scripts/test_case_contract.py <候选.json> --summary <总结.md>`。仅 JSON 或自定义总结省略 `--summary`，说明自定义内容的人工检查范围。更新 V3 时执行增量检查，接入仓库时按协议检查实际链接。
-- 用同插件 `test-case-reviewer` 在本次范围内对照原始依据做语义自检。局部修订只复查受影响的判据和追溯。结构通过不能证明业务覆盖。修复严重或重要缺陷并复核，连续三轮未解决时保留草稿，校验未通过不替换原文件。
-- 交付说明列出实际路径、项目/模块/平台、关联材料、本次范围、数量和校验结果。区分唯一用例数与分端执行范围、设计缺口与执行准备。仅在实际提交时列提交结果。中间文件不混入交付目录。
+1. 新模块按用户指定根目录、输入所在 `4-test_cases` 或 `test_cases`、工作区已有 `4-test_cases`、最后 `test_cases` 的顺序选择。新建 `项目/模块/module.json` 和 `cases/功能点编号_用户目标/用例ID.json`。一个入口、一份[模块总结](references/test_case_template.md)，不生成汇总用例 JSON、时间戳目录、额外需求文档或 Excel。
+2. 按实际用例填写 `platforms`、`destructive` 和可选 `backend_required`、`tags`。动作用 `steps[].action`，同一步的预期用 `steps[].expected`。有依据才填追溯和 `cleanup`。单条对象或对象数组只在输入阶段使用。脚本从本技能目录运行，或使用其绝对路径。
+
+```sh
+python3 scripts/generate_cases.py --root "$ROOT" --project "$PROJECT" --module "$MODULE" \
+  --point FP-001=查看记录 --put "$DRAFT" --dry-run
+python3 scripts/generate_cases.py --root "$ROOT" --project "$PROJECT" --module "$MODULE" \
+  --point FP-001=查看记录 --put "$DRAFT"
+python3 scripts/test_case_contract.py "$ROOT/$PROJECT/$MODULE" --root "$ROOT" --summary "$SUMMARY"
+```
+
+3. `--put -` 从标准输入读取。`--source` 可指定已有来源。`--summary` 在生成命令中指定总结文件名，在校验命令中提供实际路径。新增时可省略 ID 自动追加，后续重跑传入已分配的 ID。重复执行前核对计划、历史和个别文件差异。按用户指定的其他格式交付时不强加默认产物。
+4. 自动统计区块按全量唯一 ID、优先级、功能点及追溯同步，区块外补充风险、依据和缺口。自定义总结另行人工核对。用同插件 `test-case-reviewer` 做语义自检。局部修订只复查受影响的判据和追溯。修复严重或重要缺陷，连续三轮未解决保留草稿。校验失败不替换原始资产。
+5. 交付实际路径、范围、唯一用例数、分端执行范围、关联材料、验证结果、设计缺口和执行准备。旧版文件可沿用原入口只读校验，`--compat` 用于查看非标准 V3 原文和具体问题。仅在用户要求时另用 `test-case-to-sheets` 聚合整个模块。临时输入与报告放在模块之外。

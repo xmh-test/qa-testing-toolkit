@@ -1,0 +1,26 @@
+{
+  "acceptance_criteria_ids": [
+    "AC-001"
+  ],
+  "case_id": "TC-FP001-001",
+  "case_type": "功能用例",
+  "destructive": false,
+  "functional_point_id": "FP-001",
+  "platforms": [
+    "desktop"
+  ],
+  "precondition": [
+    "已有一条示例记录"
+  ],
+  "priority": "P1",
+  "requirement_ids": [
+    "REQ-001"
+  ],
+  "steps": [
+    {
+      "action": "打开记录",
+      "expected": "显示编号"
+    }
+  ],
+  "title": "【查看记录】【已有记录】打开记录，显示名称和编号"
+}

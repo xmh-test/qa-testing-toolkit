@@ -1,0 +1,87 @@
+{
+  "module": "示例项目/记录",
+  "total": 3,
+  "priorities": {
+    "P0": 1,
+    "P1": 1,
+    "P2": 1,
+    "P3": 0
+  },
+  "platforms": [
+    "desktop",
+    "mobile",
+    "web"
+  ],
+  "points": {
+    "FP-001": 2,
+    "FP-002": 1
+  },
+  "ids_in_export_order": [
+    "TC-FP001-001",
+    "TC-SMOKE-001",
+    "TC-FP002-001"
+  ],
+  "seed_reviews_after_import": {
+    "approved": [
+      "TC-FP001-001"
+    ],
+    "rejected": [
+      "TC-SMOKE-001"
+    ],
+    "pending": [
+      "TC-FP002-001"
+    ]
+  },
+  "filters": {
+    "desktop": [
+      "TC-FP001-001",
+      "TC-FP002-001"
+    ],
+    "mobile": [
+      "TC-FP001-001"
+    ],
+    "web": [
+      "TC-SMOKE-001"
+    ],
+    "destructive": [
+      "TC-FP002-001"
+    ],
+    "backend_yes": [
+      "TC-FP001-001"
+    ],
+    "backend_no": [
+      "TC-FP002-001"
+    ],
+    "backend_unset": [
+      "TC-SMOKE-001"
+    ],
+    "核心流程": [
+      "TC-FP001-001"
+    ],
+    "冒烟": [
+      "TC-SMOKE-001"
+    ]
+  },
+  "without_summary": {
+    "module": "第二项目/记录",
+    "total": 1,
+    "platforms": [
+      "desktop"
+    ],
+    "ids": [
+      "TC-FP001-001"
+    ]
+  },
+  "invalid": {
+    "total": 4,
+    "valid": 0,
+    "issue_fields": [
+      "case_id",
+      "destructive",
+      "functional_point_id",
+      "platforms",
+      "steps/expected"
+    ],
+    "allow_conversion": false
+  }
+}

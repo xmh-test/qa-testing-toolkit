@@ -1,0 +1,35 @@
+{
+  "acceptance_criteria_ids": [
+    "AC-001"
+  ],
+  "backend_required": true,
+  "case_id": "TC-FP001-001",
+  "case_type": "功能用例",
+  "destructive": false,
+  "functional_point_id": "FP-001",
+  "platforms": [
+    "desktop",
+    "mobile"
+  ],
+  "precondition": [
+    "已有一条示例记录"
+  ],
+  "priority": "P1",
+  "requirement_ids": [
+    "REQ-001"
+  ],
+  "steps": [
+    {
+      "action": "打开记录列表",
+      "expected": "列表显示名称\n编号可见"
+    },
+    {
+      "action": "选择目标记录",
+      "expected": "详情中的编号与列表一致"
+    }
+  ],
+  "tags": [
+    "核心流程"
+  ],
+  "title": "【查看记录】【已有记录】打开记录，显示名称和编号"
+}

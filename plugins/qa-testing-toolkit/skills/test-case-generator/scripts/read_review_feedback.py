@@ -12,12 +12,13 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
+from case_v4 import CaseSet, collect, entry_metadata, read_v4
 from check_case_links import folder_identity
 from test_case_contract import no_duplicate_keys, require
 
 SHA = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
 FIELDS = {"case_id", "title", "precondition", "steps", "expected", "priority", "case_type",
-          "tags", "requirement_ids", "acceptance_criteria_ids", "functional_point_id"}
+          "tags", "platforms", "destructive", "backend_required", "cleanup", "requirement_ids", "acceptance_criteria_ids", "functional_point_id"}
 
 
 def document(raw):
@@ -33,9 +34,9 @@ def safe_path(path):
     return path
 
 
-def feedback_path(path):
+def feedback_path(path, *, v4=None):
     p = PurePosixPath(safe_path(path))
-    return str(p.with_name("review.json" if p.name == "cases.json" else p.stem + ".review.json"))
+    return str(p.with_name("review.json" if p.name == "cases.json" or (p.name == "module.json" and v4 is not False) else p.stem + ".review.json"))
 
 
 class Repository:
@@ -43,12 +44,55 @@ class Repository:
         self.root = Path(root).resolve(strict=True)
 
     def git(self, *args):
+        return self.git_bytes(*args).decode("utf-8")
+
+    def git_bytes(self, *args, stdin=None):
         result = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs",
                                  "-c", "core.hooksPath=" + os.devnull, "-c", "protocol.ext.allow=never",
-                                 "-C", str(self.root), *args], capture_output=True, timeout=60,
+                                 "-C", str(self.root), *args], input=stdin, capture_output=True, timeout=60,
                                 env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"})
         require(result.returncode == 0, f"Git {args[0]} 失败，请核对仓库、分支和读取权限")
-        return result.stdout.decode("utf-8")
+        return result.stdout
+
+    def module_cases(self, sha, base):
+        """Batch immutable blobs so reading a large module needs only a few Git calls."""
+        tree = self.git("ls-tree", "-rzl", sha, "--", (base / "cases").as_posix())
+        batch, total = [], 0
+        for item in tree.split("\0"):
+            if not item:
+                continue
+            head, name = item.split("\t", 1)
+            mode, kind, oid, length = head.split()
+            require(mode in ("100644", "100755") and kind == "blob", f"{name} 非普通文件")
+            if not name.lower().endswith(".json"):
+                continue
+            safe_path(name)
+            size = int(length)
+            require(size <= 20 * 1024 * 1024, f"{name} 超过 20 MiB 上限")
+            if batch and (total + size > 8 * 1024 * 1024 or len(batch) >= 1024):
+                yield from self.blobs(batch)
+                batch, total = [], 0
+            batch.append((Path(name).relative_to(base), oid, size))
+            total += size
+        if batch:
+            yield from self.blobs(batch)
+
+    def blobs(self, batch):
+        ids = "".join(oid + "\n" for _, oid, _ in batch).encode("ascii")
+        raw = self.git_bytes("cat-file", "--batch", stdin=ids)
+        offset = 0
+        for path, oid, size in batch:
+            head = f"{oid} blob {size}\n".encode("ascii")
+            require(raw.startswith(head, offset), f"{path} Git 对象读取不完整")
+            offset += len(head)
+            end = offset + size
+            require(raw[end:end+1] == b"\n", f"{path} Git 对象长度不符")
+            try:
+                yield path, document(raw[offset:end].decode("utf-8"))
+            except ValueError as exc:
+                raise ValueError(f"{path} JSON 读取失败，{exc}") from exc
+            offset = end + 1
+        require(offset == len(raw), "Git 批量读取结果不一致")
 
     def resolve(self, ref):
         require(ref and not ref.startswith("-") and ":" not in ref, "无效的输入引用")
@@ -89,18 +133,47 @@ class Repository:
         return self.resolve(source), self.resolve(dest)
 
 
+def module_document(data):
+    # Internal snapshot only. Do not write a second aggregate JSON.
+    return dict(schema_version=data.version, metadata=data.metadata, cases=data.cases)
+
+
+def git_module(repo, sha, path, doc):
+    entry = Path(path)
+    require(entry.name == "module.json", "V4 反馈需指定模块入口 module.json")
+    base = entry.parent
+    data = CaseSet("4.0", entry, metadata=entry_metadata(doc, path))
+    return module_document(collect(repo.module_cases(sha, base), base, data))
+
+
 def load(args):
     if args.feedback_file:
         require(args.cases and not (args.repo or args.input_ref or args.feedback_branch or args.remote or args.fetch),
                 "本地文件模式请提供 --cases，不混用 Git 选项")
-        return (document(args.cases.read_text(encoding="utf-8")),
-                document(args.feedback_file.read_text(encoding="utf-8")), None, None)
+        feedback = document(args.feedback_file.read_text(encoding="utf-8"))
+        entry = args.cases.absolute()
+        if entry.is_dir():
+            entry /= "module.json"
+        doc = document(entry.read_text(encoding="utf-8"))
+        if doc.get("schema_version") == "4.0":
+            path = safe_path(feedback.get("cases_path"))
+            require(entry.name == "module.json" and entry.parts[-3:] == PurePosixPath(path).parts[-3:],
+                    "本地 V4 路径与反馈项目或模块不一致")
+            doc = module_document(read_v4(entry, entry.parents[2]))
+        return doc, feedback, None, None
     require(args.repo and args.input_ref and args.feedback_branch and args.cases_path and not args.cases,
             "Git 模式需要 --repo --input-ref --feedback-branch --cases-path")
     repo = Repository(args.repo)
-    target = feedback_path(args.cases_path)
+    if args.input_ref == "HEAD" and not args.remote:
+        branch = repo.git("rev-parse", "--abbrev-ref", "HEAD").strip()
+        args.input_ref = branch if branch != "HEAD" else repo.resolve("HEAD")
     sha, snapshot = repo.refs(args.input_ref, args.feedback_branch, args.remote, args.fetch)
-    return repo.read(sha, args.cases_path), repo.read(snapshot, target), sha, snapshot
+    doc = repo.read(sha, args.cases_path)
+    v4 = doc.get("schema_version") == "4.0"
+    if v4:
+        doc = git_module(repo, sha, args.cases_path, doc)
+    target = feedback_path(args.cases_path, v4=v4)
+    return doc, repo.read(snapshot, target), sha, snapshot
 
 
 def compare_anchor(thread, case):
@@ -109,17 +182,31 @@ def compare_anchor(thread, case):
     if thread.get("anchor_outdated"):
         return "原锚点已变化"
     field = thread.get("field")
-    if field and field not in case:
-        return "目标字段不存在"
+    step = re.fullmatch(r"steps\[(\d+)\](?:\.(action|expected))?", field or "")
+    if step:
+        steps = case.get("steps")
+        index = int(step[1])
+        if not isinstance(steps, list) or index >= len(steps):
+            return "目标步骤不存在"
+        target = steps[index]
+        if step[2]:
+            target = target[step[2]]
+    elif field:
+        if field not in case or field not in FIELDS:
+            return "目标字段不存在"
+        target = case[field]
     quote = thread.get("quote")
-    if not isinstance(quote, str) or not quote:
+    if quote is None or quote == "":
         return "缺少引用原文"
-    try:
-        value = json.loads(quote, object_pairs_hook=no_duplicate_keys)
-    except ValueError:
-        value = quote
+    value = quote
+    if isinstance(quote, str):
+        try:
+            value = json.loads(quote, object_pairs_hook=no_duplicate_keys)
+        except ValueError:
+            pass
     if field:
-        same = case[field] == value
+        same = (type(target) is type(value) and target == value) or (
+            isinstance(target, str) and target == quote)
     else:
         same = isinstance(value, dict) and all(case.get(k) == value.get(k) for k in FIELDS)
     return None if same else "引用内容已变化"
@@ -127,8 +214,8 @@ def compare_anchor(thread, case):
 
 def analyze(doc, feedback, sha=None, snapshot=None, *, cases_path=None, case_ids=(), status="open",
             blocking=None, input_ref=None):
-    require(doc.get("schema_version") == "3.0" and isinstance(doc.get("cases"), list)
-            and isinstance(doc.get("metadata"), dict), "需要 V3 用例文件")
+    require(doc.get("schema_version") in ("3.0", "4.0") and isinstance(doc.get("cases"), list)
+            and isinstance(doc.get("metadata"), dict), "需要 V3 汇总文件或 V4 模块")
     require(feedback.get("workflow_mode") == "case-review" and isinstance(feedback.get("comments"), list),
             "需要平台导出的 case-review 反馈")
     path = safe_path(feedback.get("cases_path"))
@@ -144,13 +231,16 @@ def analyze(doc, feedback, sha=None, snapshot=None, *, cases_path=None, case_ids
         cases[cid] = case
     candidate = feedback.get("candidate_commit_sha")
     warnings = []
+    if doc["schema_version"] == "4.0" and (
+            not feedback.get("input_branch") or not input_ref or SHA.fullmatch(input_ref)):
+        warnings.append("缺少可核对的输入分支，不能确认评论适用范围")
     if not sha:
         warnings.append("本地文件未核实输入提交，需核对原始路径及版本")
     elif sha != candidate:
         warnings.append("反馈候选版本与输入提交不同，需核对适用性")
     if feedback.get("import_error") or feedback.get("sync_status") not in (None, "synced"):
         warnings.append("平台同步或导入异常")
-    if feedback.get("platform") and feedback["platform"] != doc["metadata"].get("platform"):
+    if doc["schema_version"] == "3.0" and feedback.get("platform") and feedback["platform"] != doc["metadata"].get("platform"):
         raise ValueError("反馈平台与用例平台不一致")
     reviews = {}
     for r in feedback.get("case_reviews", []):
@@ -185,7 +275,8 @@ def analyze(doc, feedback, sha=None, snapshot=None, *, cases_path=None, case_ids
         items.append({"case_id": cid, "review": reviews.get(cid), "comments": threads})
     items.sort(key=lambda group: (not any(t["blocking"] and t["status"] == "open" for t in group["comments"]),
                                   str(group["case_id"])))
-    return dict(project=project, module=module, cases_path=path, platform=doc["metadata"].get("platform"),
+    return dict(project=project, module=module, cases_path=path, input_branch=feedback.get("input_branch"),
+                platform=doc["metadata"].get("platform"),
                 feedback_version=feedback.get("feedback_version"), input_sha=sha, feedback_sha=snapshot,
                 candidate_commit_sha=candidate, case_counts=feedback.get("case_counts"), totals=dict(totals),
                 warnings=warnings, groups=items)
@@ -193,6 +284,7 @@ def analyze(doc, feedback, sha=None, snapshot=None, *, cases_path=None, case_ids
 
 def show(result):
     print(f"{result['project']} / {result['module']} · 反馈版本 {result['feedback_version']} · {result['cases_path']}")
+    print("输入分支", result["input_branch"] or "待核对", "反馈分支", result["feedback_branch"] or "本地文件")
     print("输入", result["input_sha"] or "本地文件", "候选", result["candidate_commit_sha"])
     for msg in result["warnings"]:
         print("提示", msg)
@@ -224,6 +316,7 @@ def main():
     try:
         result = analyze(*load(args), cases_path=args.cases_path, case_ids=args.case_id,
                          status=args.status, blocking=args.blocking, input_ref=args.input_ref)
+        result["feedback_branch"] = args.feedback_branch
         if args.json:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:

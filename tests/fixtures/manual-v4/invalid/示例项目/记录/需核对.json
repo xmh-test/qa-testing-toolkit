@@ -1,0 +1,97 @@
+{
+  "schema_version": "3.0",
+  "metadata": {
+    "program": "示例项目",
+    "module": "记录",
+    "platform": "desktop|mobile|web"
+  },
+  "cases": [
+    {
+      "case_id": "TC-FP001-001",
+      "functional_point_id": "FP-001",
+      "functional_module": "记录",
+      "directory": "旧分类|示例|旧值",
+      "title": "【查看记录】【已有记录】打开记录，显示名称和编号",
+      "priority": "P1",
+      "case_type": "功能用例",
+      "requirement_ids": [
+        "REQ-001"
+      ],
+      "acceptance_criteria_ids": [
+        "AC-001"
+      ],
+      "tags": [
+        "desktop",
+        "mobile",
+        "核心流程"
+      ],
+      "backend_required": true,
+      "precondition": "1. 已有一条示例记录",
+      "steps": "1. 打开记录列表\n2. 选择目标记录",
+      "expected": "1. 列表显示名称\n编号可见\n2. 详情中的编号与列表一致"
+    },
+    {
+      "case_id": "TC-FP001-001",
+      "functional_point_id": "FP-002",
+      "functional_module": "记录",
+      "directory": "旧分类|示例|旧值",
+      "title": "【查看记录】【已有记录】打开记录，显示名称和编号",
+      "priority": "P1",
+      "case_type": "功能用例",
+      "requirement_ids": [
+        "REQ-001"
+      ],
+      "acceptance_criteria_ids": [
+        "AC-001"
+      ],
+      "tags": [
+        "desktop",
+        "mobile",
+        "核心流程"
+      ],
+      "backend_required": true,
+      "precondition": "1. 已有一条示例记录",
+      "steps": "1. 打开记录列表\n2. 选择目标记录",
+      "expected": "1. 列表显示名称\n编号可见\n2. 详情中的编号与列表一致"
+    },
+    {
+      "case_id": "TC-FP002-001",
+      "functional_point_id": "FP-002",
+      "functional_module": "记录",
+      "title": "【删除记录】【临时数据】删除记录，列表不再显示该条",
+      "priority": "P0",
+      "case_type": "功能用例",
+      "requirement_ids": [
+        "REQ-002"
+      ],
+      "acceptance_criteria_ids": [
+        "AC-002"
+      ],
+      "tags": [
+        "desktop",
+        "destructive"
+      ],
+      "backend_required": false,
+      "precondition": [
+        "隔离环境中已有临时记录"
+      ],
+      "steps": "1. 甲\n2. 乙\n3. 丙",
+      "expected": "1. 甲可见\n3. 丙可见",
+      "cleanup": [
+        "恢复隔离样本"
+      ]
+    },
+    {
+      "case_id": "TC-SMOKE-001",
+      "functional_module": "记录",
+      "title": "冒烟检查空列表",
+      "priority": "P2",
+      "case_type": "功能用例",
+      "tags": [],
+      "precondition": "空数据集",
+      "steps": "打开空列表",
+      "expected": "出现空状态",
+      "legacy_extra": "待核对"
+    }
+  ]
+}
