@@ -176,12 +176,25 @@ def load(args):
     return doc, repo.read(snapshot, target), sha, snapshot
 
 
+def quote_field(row, field, v4):
+    """Compare V4 source fields with the platform's expanded JSON representation."""
+    if not v4:
+        return row.get(field)
+    if field in {"tags", "cleanup", "requirement_ids", "acceptance_criteria_ids"}:
+        return row.get(field, [])
+    value = row.get(field)
+    if field == "platforms" and isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return sorted(value)
+    return value
+
+
 def compare_anchor(thread, case):
     if case is None:
         return "目标用例不存在"
     if thread.get("anchor_outdated"):
         return "原锚点已变化"
     field = thread.get("field")
+    v4 = isinstance(case.get("steps"), list) and "platforms" in case
     step = re.fullmatch(r"steps\[(\d+)\](?:\.(action|expected))?", field or "")
     if step:
         steps = case.get("steps")
@@ -192,9 +205,9 @@ def compare_anchor(thread, case):
         if step[2]:
             target = target[step[2]]
     elif field:
-        if field not in case or field not in FIELDS:
+        target = quote_field(case, field, v4)
+        if field not in FIELDS or target is None:
             return "目标字段不存在"
-        target = case[field]
     quote = thread.get("quote")
     if quote is None or quote == "":
         return "缺少引用原文"
@@ -205,10 +218,13 @@ def compare_anchor(thread, case):
         except ValueError:
             pass
     if field:
+        if field == "platforms" and v4:
+            value = quote_field({field: value}, field, v4)
         same = (type(target) is type(value) and target == value) or (
             isinstance(target, str) and target == quote)
     else:
-        same = isinstance(value, dict) and all(case.get(k) == value.get(k) for k in FIELDS)
+        same = isinstance(value, dict) and all(
+            quote_field(case, k, v4) == quote_field(value, k, v4) for k in FIELDS)
     return None if same else "引用内容已变化"
 
 

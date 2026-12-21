@@ -75,4 +75,4 @@ python3 scripts/test_case_contract.py "$CASE" --details
 python3 scripts/test_case_contract.py "$MODULE" --root "$REPO" --summary "$SUMMARY"
 ```
 
-单条校验只检查当前对象、文件名和功能点路径。模块级校验检查重复、编号目录冲突、材料与三种技能共同读取的完整集合。`--summary` 用于核实[自动统计](test_case_template.md)，自定义总结按实际内容人工评审。多个项目可分别使用 V3 或 V4，同一模块双入口时暂停并保留原文件。旧数据沿用[V3 入口](test_case_schema_v3.md)，只在用户明确要求时执行[试转换](migration.md)。
+单条校验只检查当前对象、文件名和功能点路径。模块级校验检查重复、编号目录冲突、材料与三种技能共同读取的完整集合。`--summary` 用于核实[自动统计](test_case_template_v4.md)，自定义总结按实际内容人工评审。多个项目可分别使用 V3 或 V4，同一模块双入口时暂停并保留原文件。旧数据沿用[V3 入口](test_case_schema_v3.md)，只在用户明确要求时执行[试转换](migration.md)。

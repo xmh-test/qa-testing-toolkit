@@ -1,6 +1,6 @@
 # 旧版常规测试用例 JSON V3
 
-新模块使用 [V4](test_case_schema_v4.md)。本页仅适用于已有 V3 的验证、原格式局部更新和历史导出。保留旧版[总结模板](test_case_template_v3.md)。不符合严格生成规则的历史文件可用 `python3 scripts/test_case_contract.py "$V3" --compat` 只读预览，逐项查看原文、扩展及异常。需要转换时单独执行[迁移预检](migration.md)。
+新模块使用 [V4](test_case_schema_v4.md)。本页仅适用于已有 V3 的验证、原格式局部更新和历史导出。保留旧版[总结模板](test_case_template.md)。不符合严格生成规则的历史文件可用 `python3 scripts/test_case_contract.py "$V3" --compat` 只读预览，逐项查看原文、扩展及异常。需要转换时单独执行[迁移预检](migration.md)。
 
 ```json
 {

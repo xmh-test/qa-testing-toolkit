@@ -317,6 +317,23 @@ class V4Test(unittest.TestCase):
         self.assertIn("FP-001_浏览记录", diff)
         self.assertEqual(self.git("diff", "--name-only"), "说明.md")
 
+    def test_S15_platform_expanded_quotes_preserve_meaning(self):
+        from read_review_feedback import compare_anchor
+        row = sample()
+        row.pop("tags")
+        row["platforms"].reverse()
+        quote = dict(row, tags=[], cleanup=[], requirement_ids=[], acceptance_criteria_ids=[],
+                     platforms=sorted(row["platforms"]), functional_point_name="查看记录",
+                     source_path="项目/记录/cases/FP-001/TC-FP001-001.json")
+        thread = {"quote": json.dumps(quote)}
+        self.assertIsNone(compare_anchor(thread, row))
+        self.assertIsNone(compare_anchor({"field": "platforms", "quote": quote["platforms"]}, row))
+        self.assertIsNone(compare_anchor({"field": "cleanup", "quote": "[]"}, row))
+        for change in [dict(backend_required=False), dict(cleanup=["恢复"]), dict(platforms=["desktop"]),
+                       dict(tags=["冒烟"]), dict(destructive=True), dict(title="其他标题")]:
+            self.assertEqual(compare_anchor(thread, dict(row, **change)), "引用内容已变化")
+        self.assertEqual(compare_anchor(dict(thread, anchor_outdated=True), row), "原锚点已变化")
+
     def test_S15_v4_feedback_isolation(self):
         from generate_cases import generate
         from read_review_feedback import feedback_path

@@ -24,7 +24,7 @@ description: 按需求、PRD 或 UI 依据设计和增量修订测试用例，�
 
 ## 产物与验证
 
-1. 新模块按用户指定根目录、输入所在 `4-test_cases` 或 `test_cases`、工作区已有 `4-test_cases`、最后 `test_cases` 的顺序选择。新建 `项目/模块/module.json` 和 `cases/功能点编号_用户目标/用例ID.json`。一个入口、一份[模块总结](references/test_case_template.md)，不生成汇总用例 JSON、时间戳目录、额外需求文档或 Excel。
+1. 新模块按用户指定根目录、输入所在 `4-test_cases` 或 `test_cases`、工作区已有 `4-test_cases`、最后 `test_cases` 的顺序选择。新建 `项目/模块/module.json` 和 `cases/功能点编号_用户目标/用例ID.json`。一个入口、一份[模块总结](references/test_case_template_v4.md)，不生成汇总用例 JSON、时间戳目录、额外需求文档或 Excel。
 2. 按实际用例填写 `platforms`、`destructive` 和可选 `backend_required`、`tags`。动作用 `steps[].action`，同一步的预期用 `steps[].expected`。有依据才填追溯和 `cleanup`。单条对象或对象数组只在输入阶段使用。脚本从本技能目录运行，或使用其绝对路径。
 
 ```sh

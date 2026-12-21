@@ -122,7 +122,7 @@ class Maintenance(unittest.TestCase):
 
     def test_trace_and_counts(self):
         path = self.root/"summary.md"
-        raw = (GEN/"references/test_case_template_v3.md").read_text()
+        raw = (GEN/"references/test_case_template.md").read_text()
         summary = (raw.replace("| 用例总数 | |","| 用例总数 | 1 |")
                    .replace("| 最终用例数 | |","| 最终用例数 | 1 |")
                    .replace("| P0 / P1 / P2 / P3 | |","| P0 / P1 / P2 / P3 | 0 / 1 / 0 / 0 |")

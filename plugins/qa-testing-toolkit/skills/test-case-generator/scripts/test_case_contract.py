@@ -220,7 +220,7 @@ def load_document(path: Path) -> tuple[list[dict], str, list[str]]:
 def validate_summary(path: Path, cases: list[dict]) -> None:
     """Check the default summary structure and final counts, not semantic coverage."""
     summary = path.read_text(encoding="utf-8")
-    template = (Path(__file__).resolve().parents[1] / "references/test_case_template_v3.md").read_text(encoding="utf-8")
+    template = (Path(__file__).resolve().parents[1] / "references/test_case_template.md").read_text(encoding="utf-8")
     headings = re.findall(r"^## .+$", template, re.MULTILINE)
     require(re.findall(r"^## .+$", summary, re.MULTILINE) == headings, "总结二级章节与默认模板不一致")
     for heading in headings:
