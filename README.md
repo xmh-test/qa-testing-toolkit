@@ -56,6 +56,10 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 [查看完整变更日志](CHANGELOG.md)
 
+### 0.11.0 · 手工用例 V4、按条更新与 V3 迁移
+
+新建模块默认使用 V4，每条用例独立保存，按 ID 更新。评审支持检查单条或整个模块，修复可选字段和适用端排序导致的评论引用误报。Excel 可按需导出整个模块。已有 V3 可继续使用，需转换时先按[迁移说明](plugins/qa-testing-toolkit/skills/test-case-generator/references/migration.md)预检并核对临时副本。
+
 ### 0.10.1 · 统一平台标签校验与版本发布规则
 
 模块识别和用例校验共用平台标签规则，已有用例无需迁移。补充评审只读和 Excel 导出兼容性测试。今后每次向 `main` 推送新提交，都要同步更新插件版本号、变更日志和 README。
@@ -63,10 +67,6 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 ### 0.10.0 · 用例增量维护、评审反馈与 Flutter 断言关联
 
 新建 V3 用例省去 `directory`，旧文件仍可校验和导出。支持检查局部修改、按需读取评审评论。Flutter 测试在文件头记录用例版本，按原有数字序号关联预期，无需改写用例 JSON。
-
-### 0.9.2 · 从 Flutter 测试源码发现用例和断言
-
-新增 Flutter 源码扫描规则。用 `acm-case-<case_id>` 标记测试入口，用 `acmCheck` 关联断言。执行器从源码生成清单，项目无需手工维护对应表。
 
 ## 技能命名
 
