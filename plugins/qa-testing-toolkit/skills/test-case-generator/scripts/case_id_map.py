@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 import re
 
 from case_numbers import case_id, valid_code
-from case_v4 import key, safe_name, sorted_rows
+from case_v4 import FP, HISTORICAL_IDS, key, safe_name, sorted_rows
 from test_case_contract import require
 
 SCHEMA = "case-id-map/1"
@@ -33,7 +33,7 @@ def project_path(path):
 def checked_path(value, cid, project, module):
     require(isinstance(value, str), "对照路径须为字符串")
     path = PurePosixPath(value)
-    require(path.as_posix() == value and not path.is_absolute() and len(path.parts) >= 5,
+    require(path.as_posix() == value and not path.is_absolute() and len(path.parts) >= 4,
             f"对照路径不规范 {value}")
     for part in path.parts[:-1]:
         safe_name(part, "对照路径")
@@ -42,8 +42,10 @@ def checked_path(value, cid, project, module):
     count = 2 if re.fullmatch(r"(?:[0-9]+-)?test_cases", path.parts[0]) else 1
     base = PurePosixPath(*path.parts[:count+1])
     require(base.parent.name == project and base.name == module
-            and len(path.parts) >= count + 4 and path.parts[count+1] == "cases",
+            and len(path.parts) >= count + 3 and path.parts[count+1] == "cases",
             f"项目或模块与对照路径不符 {value}")
+    if len(path.parts) > count + 3:
+        require(FP.fullmatch(path.parts[count+2].partition("_")[0]), f"功能点目录不规范 {value}")
     return base
 
 
@@ -96,6 +98,7 @@ def build_group(base, code, source):
     entries = []
     for index, row in enumerate(sorted_rows(source.cases), 1):
         old, new = row["case_id"], case_id(code, index)
+        require(not row.keys() & HISTORICAL_IDS, f"{base}/{old} 含旧编号字段，无法保持原始内容纯换号")
         path = PurePosixPath(base) / source.paths[old]
         entries.append(dict(old_id=old, new_id=new, old_path=str(path),
                             new_path=str(path.with_name(new + ".json")), content_sha256=content_sha256(row)))

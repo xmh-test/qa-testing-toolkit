@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-from case_v4 import CaseSet, collect, read_v4
+from case_v4 import HISTORICAL_IDS, CaseSet, collect, read_v4
 from check_case_links import folder_identity
 from test_case_contract import no_duplicate_keys, require
 
@@ -181,8 +181,8 @@ def mapped_input(args):
     old = git_cases(repo, source, path, repo.read(source, path))
     current = git_cases(repo, sha, path, repo.read(sha, path))
     verify_group(base, group, old, current)
-    aliases = {e["old_id"]: e for e in group["entries"]}
-    reverse = {e["new_id"]: e for e in group["entries"]}
+    by_source = {e["old_id"]: e for e in group["entries"]}
+    by_target = {e["new_id"]: e for e in group["entries"]}
     revisions = {}
 
     def revision(commit):
@@ -203,6 +203,7 @@ def mapped_input(args):
     candidate = feedback.get("candidate_commit_sha")
     code, index = revision(candidate)
     verified, checked_targets = {}, set()
+    evidence = {row["case_id"]: row for row in old.cases}
     for kind in ("comments", "case_reviews"):
         items = feedback.get(kind, [])
         require(isinstance(items, list), "反馈需要评论和评审数组")
@@ -212,7 +213,7 @@ def mapped_input(args):
             if cid is None and kind == "comments":
                 continue
             require(isinstance(cid, str), "反馈用例编号无效")
-            pair = (reverse if code else aliases).get(cid)
+            pair = (by_target if code else by_source).get(cid)
             require(pair and index.get(cid) == (pair["new_path" if code else "old_path"], pair["content_sha256"]),
                     f"{base}/{cid} 候选编号、路径或内容不一致")
             target = item.get("target_commit_sha", candidate if kind == "case_reviews" else None)
@@ -225,9 +226,9 @@ def mapped_input(args):
                     f"{base}/{original} 反馈目标编号、路径或内容不一致")
             if kind == "comments":
                 require(type(item.get("id")) is int, "评论缺少编号")
-                verified[item["id"]] = original
-            item.update(case_id=pair["new_id"], original_case_id=pair["old_id"],
-                        original_path=pair["old_path"], new_path=pair["new_path"], source_commit=source)
+                # Verify the exact historical quote in memory, expose only the current identifier.
+                verified[item["id"]] = dict(evidence[pair["old_id"]], case_id=original)
+            item["case_id"] = pair["new_id"]
     return module_document(current), feedback, sha, snapshot, verified
 
 
@@ -315,6 +316,11 @@ def compare_anchor(thread, case):
     return None if same else "引用内容已变化"
 
 
+def current_record(record):
+    # Preserve historical quotes and text verbatim, never surface a second identity.
+    return {k: v for k, v in record.items() if k not in HISTORICAL_IDS and k != "original_path"}
+
+
 def analyze(doc, feedback, sha=None, snapshot=None, verified=None, *, cases_path=None, case_ids=(), status="open",
             blocking=None, input_ref=None):
     require(doc.get("schema_version") in ("3.0", "4.0") and isinstance(doc.get("cases"), list)
@@ -350,7 +356,7 @@ def analyze(doc, feedback, sha=None, snapshot=None, verified=None, *, cases_path
         require(isinstance(r, dict) and isinstance(r.get("case_id"), str)
                 and r.get("status") in ("approved", "rejected", "pending")
                 and r["case_id"] not in reviews, "逐条评审状态或编号无效")
-        reviews[r["case_id"]] = r
+        reviews[r["case_id"]] = current_record(r)
     totals, groups, seen = Counter(), defaultdict(list), set()
     for t in feedback["comments"]:
         require(isinstance(t, dict) and t.get("status") in ("open", "resolved")
@@ -368,13 +374,12 @@ def analyze(doc, feedback, sha=None, snapshot=None, verified=None, *, cases_path
         if ((status != "all" and t["status"] != status)
                 or (blocking is not None and t["blocking"] != blocking)):
             continue
-        alias = verified.get(t["id"]) if verified is not None else None
-        row = dict(cases[cid], case_id=alias) if alias else cases.get(cid)
-        reason = compare_anchor(t, row)
-        if not reason and (not sha or (not alias and t.get("target_commit_sha") != sha) or warnings):
+        evidence = verified.get(t["id"]) if verified is not None else None
+        reason = compare_anchor(t, evidence or cases.get(cid))
+        if not reason and (not sha or (not evidence and t.get("target_commit_sha") != sha) or warnings):
             reason = "目标版本待核对"
-        success = "原编号、引用与换号版本一致" if alias else "引用与版本一致"
-        groups[cid].append({**t, "verification": reason or success})
+        success = "引用与换号版本一致" if evidence else "引用与版本一致"
+        groups[cid].append({**current_record(t), "verification": reason or success})
     items = []
     for cid, threads in groups.items():
         threads.sort(key=lambda t: (t["status"] != "open", -int(t["blocking"]), t["id"]))
@@ -397,8 +402,6 @@ def show(result):
     print("待确认", result["totals"].get("open", 0), "已解决", result["totals"].get("resolved", 0),
           "筛选后评论", sum(len(g["comments"]) for g in result["groups"]))
     for group in result["groups"]:
-        if group["comments"] and group["comments"][0].get("original_case_id"):
-            print("原编号", group["comments"][0]["original_case_id"], group["comments"][0].get("original_path"))
         print(group["case_id"] or "历史模块评论", (group["review"] or {}).get("status", "无逐条结论"))
         for t in group["comments"]:
             print(f"  #{t['id']}", "阻塞" if t["blocking"] else "建议",

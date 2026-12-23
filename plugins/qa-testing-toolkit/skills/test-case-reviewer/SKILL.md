@@ -9,7 +9,7 @@ description: 评审已有测试用例的需求覆盖、可执行性、预期结�
 
 读取同插件 `../test-case-generator/references/common_case_rules.md` 作为唯一用例规范；JSON 评审同时读取对应的 `test_case_schema_v4.md` 或旧版 `test_case_schema_v3.md`。本技能与生成器随插件一起分发。
 
-生成器局部修订的内部自检只检查受影响字段、相关判据及追溯，复用同一候选已通过的结构校验。V4 取项目、模块与功能点目录，历史 directory 不参与分类。
+生成器局部修订的内部自检只检查受影响字段、相关判据及追溯，复用同一候选已通过的结构校验。V4 取项目和模块目录。`cases/` 下直接存放的用例须省略功能点编号与名称，子目录中的用例须有匹配的功能点编号。同一模块可混合两种布局，历史 directory 不参与分类。
 
 完整覆盖与实际结果评审同时使用 `../test-case-generator/references/risk-design.md`；按 `../test-case-generator/references/extensions/index.md` 独立核对上下文选择并仅读匹配扩展，不能只检查已有用例的表达与字段或接受生成器的自选范围。
 

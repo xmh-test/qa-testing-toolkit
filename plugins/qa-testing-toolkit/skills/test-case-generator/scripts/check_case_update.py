@@ -115,7 +115,11 @@ def compare_v4(left, right, allow_id, allow_field, history, summary):
             if serial(cid, right.module_code, right.path) <= floor:
                 errors.append(f"疑似复用历史编号 {cid}")
             continue
-        fp = new[cid]["functional_point_id"]
+        fp = new[cid].get("functional_point_id")
+        if fp is None:
+            if cid in previous:
+                errors.append(f"疑似复用历史编号 {cid}")
+            continue
         limit = next_id(fp, old.keys() | previous)
         prefix, high = limit.rsplit("-", 1)
         numeric = re.fullmatch(re.escape(prefix) + r"-(\d+)", cid)

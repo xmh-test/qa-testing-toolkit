@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from case_v4 import (FIELDS, FP, entry_metadata, is_v3, json_file, key, legacy_entries,
+from case_v4 import (FIELDS, FP, HISTORICAL_IDS, POINT_NAMES, entry_metadata, is_v3, json_file, key, legacy_entries,
                      materials, read_v4, safe_name, validate_case)
 from case_numbers import case_id, serial
 from check_project import Allocation, compare_history, options, registry_state, snapshot, validate_unique
@@ -185,9 +185,14 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     cases = list(cases)
     supplied = {r["case_id"] for r in cases if isinstance(r, dict) and isinstance(r.get("case_id"), str)}
     for cid, fp in move.items():
-        require(cid in rows and isinstance(fp, str) and FP.fullmatch(fp), f"{cid} 移动目标或用例无效")
+        require(cid in rows and (fp is None or isinstance(fp, str) and FP.fullmatch(fp)), f"{cid} 移动目标或用例无效")
         if cid not in supplied:
-            cases.append(dict(rows[cid], functional_point_id=fp))
+            moved_row = rows[cid].copy()
+            if fp is None:
+                moved_row.pop("functional_point_id", None)
+            else:
+                moved_row["functional_point_id"] = fp
+            cases.append(moved_row)
     used = {key(v): v for v in (*original, *inactive)}
     # Replay only an exact, unique match of all standard fields. Extensions live
     # on the source object and are checked independently before any write.
@@ -205,7 +210,8 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
         require(isinstance(raw, dict), f"输入第 {i} 条必须为对象")
         row = raw.copy()
         fp = row.get("functional_point_id")
-        require(isinstance(fp, str) and FP.fullmatch(fp), f"第 {i} 条 functional_point_id 无效")
+        if "functional_point_id" in row:
+            require(isinstance(fp, str) and FP.fullmatch(fp), f"第 {i} 条 functional_point_id 无效")
         if "case_id" not in row:
             signature = draft_key(row)
             matches = drafts.get(signature, [])
@@ -213,6 +219,7 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
             if matches:
                 row["case_id"] = matches[0]
             else:
+                require(code or fp, "旧 V4 无分类新增须明确指定 case_id，或先显式换号")
                 row["case_id"] = (case_id(code, doc["last_case_no"] + 1) if code else
                                   f"TC-{fp.replace('-', '')}-{following.get(fp, 0)+1:03}")
                 drafts[signature] = [row["case_id"]]
@@ -221,7 +228,7 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
         batch[key(cid)] = i
         require(cid not in inactive, f"{cid} 是已删除编号")
         require(cid in original or key(cid) not in used, f"{cid} 与 {used.get(key(cid))} 编号冲突")
-        number = re.fullmatch("TC-" + fp.replace("-", "") + r"-(\d+)", cid, re.I)
+        number = fp and re.fullmatch("TC-" + fp.replace("-", "") + r"-(\d+)", cid, re.I)
         if code and cid not in original:
             seq = serial(cid, code, module)
             require(seq == doc["last_case_no"] + 1,
@@ -232,13 +239,18 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
             require(cid in original or seq > high.get(fp, 0), f"{cid} 新增编号须高于已有序列")
             following[fp] = max(following.get(fp, 0), seq)
         if cid in original:
-            require(move.get(cid, original[cid]["functional_point_id"]) == fp,
+            require(move.get(cid, original[cid].get("functional_point_id")) == fp,
                     f"{cid} 不允许隐式改变功能点或指定冲突目标")
             keep_extensions(original[cid], row, cid)
+            if cid in move and fp is None:
+                for name_field in POINT_NAMES:
+                    row.pop(name_field, None)
+        require(not row.keys() & HISTORICAL_IDS, f"{cid} 用例只能保存当前编号，旧编号请保留在离线对照中")
         validate_case(row, f"输入第 {i} 条", new=cid not in original)
         rows[cid] = row
         used[key(cid)] = cid
-        directories.setdefault(fp, fp)
+        if fp is not None:
+            directories.setdefault(fp, fp)
     require(rows, "没有有效用例，不自动清空模块")
 
     candidate = {**siblings, module: Allocation(module, code, doc.get("last_case_no"), frozenset(rows))}
@@ -257,25 +269,33 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
             moves[src] = dst
         directories[fp] = new
 
+    def destination(cid, fp):
+        base = folder / "cases"
+        if fp is None:
+            return base / (cid + ".json")
+        if cid in original and original[cid].get("functional_point_id") is not None:
+            leaf = Path(*Path(current.paths[cid]).parts[2:])
+        else:
+            leaf = Path(cid + ".json")
+        return base / directories[fp] / leaf
+
     writes, removed, relocated = {}, [], {}
     if not current or doc != json_file(entry):
         writes[entry] = encoded(doc)
     for cid, row in rows.items():
-        fp = row["functional_point_id"]
+        fp = row.get("functional_point_id")
+        dest = destination(cid, fp)
         if cid in original:
-            parts = Path(current.paths[cid]).parts
-            old_fp = original[cid]["functional_point_id"]
-            dest = folder / "cases" / directories[fp] / Path(*parts[2:])
+            old_fp = original[cid].get("functional_point_id")
             new_name = dest.relative_to(folder).as_posix()
             if new_name != current.paths[cid]:
                 relocated[current.paths[cid]] = new_name
             if row == original[cid]:
                 continue
             if fp != old_fp:
-                removed.append(folder / "cases" / directories[old_fp] / Path(*parts[2:]))
+                removed.append(destination(cid, old_fp))
                 require(not dest.exists() and not dest.is_symlink(), f"{dest} 目标已存在")
         else:
-            dest = folder / "cases" / directories[fp] / (cid + ".json")
             require(not dest.exists() and not dest.is_symlink(), f"{dest} 目标已存在")
         writes[dest] = encoded(row)
     authored = relocate_links(old_text, report.parent.relative_to(folder).as_posix(), relocated)
@@ -283,8 +303,7 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     if summary_text != old_text:
         writes[report] = summary_text.encode()
     for cid in delete:
-        parts = Path(current.paths[cid]).parts
-        removed.append(folder / "cases" / directories[parts[1].partition("_")[0]] / Path(*parts[2:]))
+        removed.append(destination(cid, original[cid].get("functional_point_id")))
     plan = dict(count=len(rows), ids=list(rows), write=[str(p) for p in writes],
                 rename={str(a): str(b) for a, b in moves.items()}, delete=list(map(str, removed)),
                 warnings=[s for s in warnings if "artifacts.summary" not in s])
@@ -307,6 +326,12 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
                 path.unlink()
         checked = read_v4(entry, root)
         require({r["case_id"]: r for r in checked.cases} == rows, "写入后用例与候选不符")
+        for path in removed:
+            if path.stem in move and move[path.stem] is None:
+                parent = path.parent
+                while parent != folder / "cases" and parent.is_dir() and not any(parent.iterdir()):
+                    parent.rmdir()
+                    parent = parent.parent
     except Exception:
         for path, data in reversed(list(undo.items())):
             if data is None:
@@ -329,6 +354,8 @@ def main():
         parser.add_argument("--" + k, required=True)
     parser.add_argument("--module-code")
     parser.add_argument("--registry", type=Path)
+    parser.add_argument("--unclassify", metavar="CASE_ID", action="append", default=[],
+                        help="显式取消分类，将用例移至 cases 根目录，保留当前编号")
     for k in ("put", "point", "delete", "history", "project-history", "move"):
         parser.add_argument("--" + k, action="append", default=[])
     parser.add_argument("--source")
@@ -349,6 +376,9 @@ def main():
             cid, fp = spec.split("=", 1)
             require(cid not in moves, f"重复移动 {cid}")
             moves[cid] = fp
+        for cid in args.pop("unclassify"):
+            require(cid not in moves, f"重复移动 {cid}")
+            moves[cid] = None
         print(json.dumps(generate(cases=rows, points=points, move=moves, **args), ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"生成失败，{exc}", file=sys.stderr)

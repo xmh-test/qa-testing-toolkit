@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 import re
 
-from case_v4 import FIELDS, FP, is_v3, json_file, key, nonempty, safe_name, validate_case
+from case_v4 import FIELDS, FP, POINT_NAMES, is_v3, json_file, key, nonempty, safe_name, validate_case
 from test_case_contract import PLATFORM_TAGS, PRIORITIES, require, validate
 
 NUMBER = re.compile(r"^\s*(\d+)(?:[.．](?!\d)|[、)）:：])\s*(.*)$")
@@ -64,7 +64,7 @@ def blocks(value):
     return [s for _, s in items]
 
 
-def preview(path):
+def preview(path, *, allow_unclassified=False):
     path = Path(path)
     doc = json_file(path)
     require(is_v3(doc) and isinstance(doc.get("metadata"), dict), f"{path} 仅支持 V3 汇总文件")
@@ -107,7 +107,10 @@ def preview(path):
         except ValueError as exc:
             error("case_id", exc, cid)
         fp = src.get("functional_point_id")
-        if not isinstance(fp, str) or not FP.fullmatch(fp):
+        if allow_unclassified and "functional_point_id" not in src:
+            if POINT_NAMES & src.keys():
+                error("functional_point_id", "已有功能点名称，需核对编号", fp)
+        elif not isinstance(fp, str) or not FP.fullmatch(fp):
             error("functional_point_id", "缺失或格式不明，禁止从用例 ID 猜测", fp)
         row = {k:src[k] for k in sorted(FIELDS) if k in src}
         for field in ("title", "case_type"):

@@ -41,20 +41,23 @@ def render(module, cases, points, previous="", reserved=()):
     platforms = Counter(p for c in rows for p in c["platforms"])
     groups = defaultdict(list)
     for case in rows:
-        groups[case["functional_point_id"]].append(case)
+        if "functional_point_id" in case:
+            groups[case["functional_point_id"]].append(case)
     refs = {k: {v for c in rows for v in c.get(k, [])}
             for k in ("requirement_ids", "acceptance_criteria_ids")}
     lines = [BEGIN, "## 模块统计", "",
              f"用例总数 {len(rows)} · 功能点 {len(groups)} · 需求 {len(refs['requirement_ids'])} · 验收标准 {len(refs['acceptance_criteria_ids'])}",
              "", " · ".join(f"{p} {priorities[p]}" for p in PRIORITIES),
-             "", "适用端（多端分别计数） " + " · ".join(f"{p} {platforms[p]}" for p in sorted(platforms)),
-             "", "## 功能点", "", "| 编号 | 用户目标 | 用例数 |", "| --- | --- | ---: |"]
+             "", "适用端（多端分别计数） " + " · ".join(f"{p} {platforms[p]}" for p in sorted(platforms))]
+    if groups:
+        lines.extend(["", "## 功能点", "", "| 编号 | 用户目标 | 用例数 |", "| --- | --- | ---: |"])
     for fp, items in groups.items():
         name = points[fp].partition("_")[2] or "待确认"
         lines.append(f"| {cell(fp)} | {cell(name)} | {len(items)} |")
-    lines.extend(["", "## 需求追溯", "", "| 功能点 | 用例 ID | 需求编号 | 验收标准编号 |", "| --- | --- | --- | --- |"])
+    columns = (["功能点"] if groups else []) + ["用例 ID", "需求编号", "验收标准编号"]
+    lines.extend(["", "## 需求追溯", "", "| " + " | ".join(columns) + " |", "|" + " --- |" * len(columns)])
     for row in rows:
-        values = [row["functional_point_id"], row["case_id"]]
+        values = ([row.get("functional_point_id", "")] if groups else []) + [row["case_id"]]
         values.extend("、".join(row.get(k, [])) or "—" for k in refs)
         lines.append("| " + " | ".join(map(cell, values)) + " |")
     if reserved:

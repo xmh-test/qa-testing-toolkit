@@ -75,12 +75,12 @@ def point_names(text):
                 yield fp, name
 
 
-def inspect(root, source, *, input_ref=None, names=None, module_code=None, registry=None):
+def inspect(root, source, *, input_ref=None, names=None, module_code=None, registry=None, allow_unclassified=False):
     path, module = locate(root, source)
     rel = module.relative_to(root)
     src = path.relative_to(root).as_posix()
     original = path.read_bytes()
-    check = preview(path)
+    check = preview(path, allow_unclassified=allow_unclassified)
     doc = check["raw"]
     meta = doc["metadata"]
     warnings, errors = check["warnings"], check["errors"]
@@ -108,7 +108,7 @@ def inspect(root, source, *, input_ref=None, names=None, module_code=None, regis
         issue(path, "metadata", meta, exc)
     blobs = {src:original}
     targets, labels = {}, {}
-    fp_ids = {row["functional_point_id"] for row in rows}
+    fp_ids = {row["functional_point_id"] for row in rows if "functional_point_id" in row}
     for kind in ("summary", "source"):
         file = linked.get(kind)
         if not file:
@@ -184,7 +184,7 @@ def inspect(root, source, *, input_ref=None, names=None, module_code=None, regis
         old_id = row["case_id"]
         i, old = by_id[old_id]
         cid = row["case_id"] = changes[old_id]
-        dest = rel / "cases" / points[row["functional_point_id"]] / (cid + ".json")
+        dest = rel / "cases" / points.get(row.get("functional_point_id"), "") / (cid + ".json")
         require(dest not in targets, f"{dest} 用例和材料路径冲突")
         targets[dest] = encoded(row)
         report["files"][cid] = dest.as_posix()
@@ -244,6 +244,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="V3 汇总文件或模块目录")
     parser.add_argument("--root", type=Path, required=True, help="包含项目的输入内容根目录")
+    parser.add_argument("--allow-unclassified", action="store_true", help="确认将未填功能点的旧用例直接放在 cases 下")
     parser.add_argument("--module-code")
     parser.add_argument("--registry", type=Path)
     parser.add_argument("--input-ref", help="可选，核对本地 Git 分支或完整提交")
@@ -263,7 +264,7 @@ def main():
         try:
             report, targets, rows = inspect(root, args.source, input_ref=args.input_ref,
                                                 names=args.point_names, module_code=args.module_code,
-                                                registry=args.registry)
+                                                registry=args.registry, allow_unclassified=args.allow_unclassified)
             if args.output and report["ready"]:
                 require(args.precheck is not None, "转换前请先预检，使用 --precheck 指定报告")
                 old = json_file(args.precheck)

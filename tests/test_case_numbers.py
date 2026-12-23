@@ -180,9 +180,11 @@ class RenumberTests(unittest.TestCase):
         self.assertEqual(group["case_id"], "TC-FILE-0003")
         self.assertEqual(group["review"]["status"], "approved")
         thread, = group["comments"]
-        self.assertEqual(thread["original_case_id"], original["case_id"])
-        self.assertEqual(thread["source_commit"], self.sha)
-        self.assertIn("文件管理/cases/", thread["original_path"])
+        self.assertEqual(thread["case_id"], "TC-FILE-0003")
+        self.assertNotIn(original["case_id"], json.dumps(result))
+        for obj in (thread, group["review"]):
+            self.assertFalse({"original_case_id", "original_path", "new_path", "old_id"} & obj.keys())
+        self.assertEqual(json.loads(run(*local, "--case-id", original["case_id"]))["groups"], [])
         self.assertIn("换号版本一致", thread["verification"])
         for k in set(original) - {"case_id"}:
             self.assertEqual(thread[k], original[k])

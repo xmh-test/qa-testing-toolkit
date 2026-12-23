@@ -18,6 +18,8 @@ FIELDS = {"case_id", "functional_point_id", "title", "case_type", "priority", "p
           "requirement_ids", "acceptance_criteria_ids"}
 RESERVED = KEYS | {"schema_version", "program", "module", "functional_module", "directory",
             "expected", "platform", "metadata", "cases"}
+HISTORICAL_IDS = {"old_id", "old_case_id", "original_case_id", "legacy_case_id"}
+POINT_NAMES = {"functional_point_name", "functional_point", "point_name"}
 FP = re.compile(r"FP-\d+")
 INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 DEVICE = re.compile(r"(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?")
@@ -53,11 +55,19 @@ def validate_case(case, path, folder=None, *, new=False):
     label = f"{path} [{case.get('case_id', '?')}]"
     cid = safe_name(case.get("case_id"), f"{label} case_id")
     fp = case.get("functional_point_id")
-    require(isinstance(fp, str) and FP.fullmatch(fp), f"{label} functional_point_id 无效：{fp!r}")
+    if "functional_point_id" in case:
+        require(isinstance(fp, str) and FP.fullmatch(fp), f"{label} functional_point_id 无效：{fp!r}")
+    else:
+        require(not POINT_NAMES & case.keys(),
+                f"{label} 无分类用例不得填写功能点名称")
+    # None is a draft without a path. An empty folder denotes a direct cases/ leaf.
     if folder is not None:
-        safe_name(folder, f"{label} 功能点目录")
         require(Path(path).name == cid + ".json", f"{label} 文件名与 case_id 不一致")
-        require(folder.partition("_")[0] == fp, f"{label} 目录 {folder} 与 functional_point_id {fp} 冲突")
+        if folder:
+            safe_name(folder, f"{label} 功能点目录")
+            require(folder.partition("_")[0] == fp, f"{label} 目录 {folder} 与 functional_point_id {fp} 冲突")
+        else:
+            require(fp is None, f"{label} cases 根目录下用例不得填写 functional_point_id")
     forbidden = RESERVED & case.keys()
     require(not forbidden, f"{label} V4 不允许字段 {sorted(forbidden)}")
     if new:
@@ -181,8 +191,8 @@ def id_order(value):
 
 def sorted_rows(rows):
     def sort_key(c):
-        fp, cid = id_order(c["functional_point_id"]), id_order(c["case_id"])
-        return fp[0], cid[0], fp[1], cid[1]
+        fp, cid = id_order(c.get("functional_point_id", "")), id_order(c["case_id"])
+        return "functional_point_id" not in c, fp[0], cid[0], fp[1], cid[1]
     return sorted(rows, key=sort_key)
 
 
@@ -211,21 +221,22 @@ def collect(items, module, result):
     require(not conflicts, "\n".join(conflicts))
     for path, case in entries:
         parts = path.relative_to(module).parts
-        require(len(parts) >= 3 and parts[0] == "cases", f"{path} 缺少功能点目录")
+        require(len(parts) >= 2 and parts[0] == "cases", f"{path} 缺少 cases 目录")
         for i, part in enumerate(parts):
             safe_name(part[:-5] if i == len(parts) - 1 else part, f"{path} 路径")
             actual = "/".join(parts[:i + 1])
             other = spellings.setdefault(key(actual), actual)
             require(other == actual, f"{path} 路径规范化冲突 {other} 与 {actual}")
-        folder = parts[1]
+        folder = parts[1] if len(parts) > 2 else ""
         validate_case(case, path, folder)
         if result.module_code:
             n = serial(case["case_id"], result.module_code, path)
             require(n <= result.last_case_no,
                     f"{path} 编号 {n} 大于 last_case_no {result.last_case_no}")
-        fp, cid = case["functional_point_id"], case["case_id"]
-        old = result.points.setdefault(fp, folder)
-        require(old == folder, f"{path} [{cid}] {fp} 目录冲突：{old} 与 {folder}")
+        fp, cid = case.get("functional_point_id"), case["case_id"]
+        if fp is not None:
+            old = result.points.setdefault(fp, folder)
+            require(old == folder, f"{path} [{cid}] {fp} 目录冲突：{old} 与 {folder}")
         result.cases.append(case)
         result.paths[cid] = path.relative_to(module).as_posix()
     require(result.cases, f"{module}/cases 未找到有效用例")
@@ -275,7 +286,7 @@ def read_v4(path, root=None):
         path.parent.parent.name == "cases" and (path.parent.parent.parent / "module.json").is_file())
     if single:
         cases_dir = next((p for p in path.parents if p.name == "cases"), None)
-        require(cases_dir is not None, f"{path} 缺少 cases/功能点目录")
+        require(cases_dir is not None, f"{path} 缺少 cases 目录")
         module = cases_dir.parent
     else:
         module = path.parent

@@ -7,6 +7,7 @@ test_cases/示例项目/记录/
 ├── module.json
 ├── 记录_测试用例总结.md
 └── cases/
+    ├── TC-REC-0004.json
     ├── FP-001_查看记录/
     │   ├── TC-REC-0001.json
     │   └── TC-REC-0002.json
@@ -20,7 +21,7 @@ test_cases/示例项目/记录/
 {
   "schema_version": "4.0",
   "module_code": "REC",
-  "last_case_no": 3,
+  "last_case_no": 4,
   "metadata": {
     "artifacts": {"summary": "./记录_测试用例总结.md"}
   }
@@ -33,7 +34,8 @@ test_cases/示例项目/记录/
 - 生成、历史保留、并行检查与旧 V4 显式换号按[模块编号](module-numbers.md)执行。
 - 仓库根目录下可有 `test_cases/` 或 `4-test_cases/` 等数字前缀根目录。随后两级为项目与模块。生成命令的 `--root` 直接指向项目所在的父目录。没有时间戳、平台或批次层。入口不写项目、模块、平台、生成时间、统计及用例索引。
 - `metadata.artifacts.summary` 指向一份 Markdown。读取时缺失、为空或文件未找到，保留用例并将总结留空。`metadata.source` 可省略，可为已有相对路径、网址或文字。来源不要求另建文档。`./` 或 `../` 相对入口，普通相对路径兼容仓库根目录。只有唯一目标可以跳转。歧义、越界、符号链接或嵌套仓库需要核对。网址只保留，禁止自动下载或访问本机绝对路径。
-- 只递归汇总本模块 `cases/` 的单条用例。功能点首层目录取 `FP-编号_用户目标`，同一编号只能对应一个目录。已知编号但缺可靠名称的迁移可暂用纯编号。目录改名不改变 ID。每个文件名必须逐字等于 `case_id` 加 `.json`，模块内禁止重复、大小写碰撞和非法文件名。沿用既有 ID，不根据 ID 内容猜测功能点。
+- 只递归汇总本模块 `cases/` 的单条用例。没有分类的用例直接存为 `cases/<case_id>.json`，省略 `functional_point_id` 和功能点名称，不写空串、null 或占位值。只写当前 `case_id`，不在单条文件附带旧编号。无分类与有分类可混合，先排有分类，再按 ID 自然排序无分类。全部无分类时统计 0 个功能点。
+- 有分类的用例必须在功能点目录内，且 `functional_point_id` 与实际目录一致。首层目录取 `FP-编号_用户目标`，同一编号只能对应一个目录。已知编号但缺可靠名称的迁移可暂用纯编号。目录改名不改变 ID。每个文件名必须逐字等于 `case_id` 加 `.json`，模块内禁止重复、大小写碰撞和非法文件名。沿用既有 ID，不根据 ID 内容猜测功能点。
 
 ## 单条用例
 
@@ -60,7 +62,7 @@ test_cases/示例项目/记录/
 
 | 字段 | 新建规则 |
 | --- | --- |
-| `case_id`、`functional_point_id` | 稳定唯一编号和实际功能点。生成器允许新增输入暂缺 case_id 并自动追加，落盘后必须存在 |
+| `case_id`、`functional_point_id` | 稳定唯一编号必填，有分类时才填写实际功能点编号。新增输入可省略 case_id，由生成器分配后写入 |
 | `title`、`case_type`、`priority` | 非空标题、已有类型和 P0 至 P3，按[用例规范](common_case_rules.md)设计。旧标题和优先级保留，不能擅自补定级 |
 | `platforms` | 非空去重数组，仅 desktop、mobile、web、api。模块适用端取所有有效用例的并集，筛选和分页不改变汇总 |
 | `destructive` | 必填布尔值，独立确认是否有破坏性。无法判断时先核对 |
@@ -81,4 +83,4 @@ python3 scripts/test_case_contract.py "$CASE" --details
 python3 scripts/test_case_contract.py "$MODULE" --root "$REPO" --summary "$SUMMARY"
 ```
 
-单条校验读取所属入口，核对当前对象、文件名、编码前缀、高位和实际功能点路径。模块级校验检查重复、编号目录冲突、材料与三种技能共同读取的完整集合。`--summary` 用于核实[自动统计](test_case_template_v4.md)，自定义总结按实际内容人工评审。多个项目可分别使用 V3 或 V4，同一模块双入口时暂停并保留原文件。旧数据沿用[V3 入口](test_case_schema_v3.md)，只在用户明确要求时执行[试转换](migration.md)。
+单条校验读取所属入口，核对当前对象、文件名、编码前缀、高位及实际路径与是否分类的一致性。模块级校验检查重复、编号目录冲突、材料与三种技能共同读取的完整集合。`--summary` 用于核实[自动统计](test_case_template_v4.md)，自定义总结按实际内容人工评审。多个项目可分别使用 V3 或 V4，同一模块双入口时暂停并保留原文件。旧数据沿用[V3 入口](test_case_schema_v3.md)，只在用户明确要求时执行[试转换](migration.md)。

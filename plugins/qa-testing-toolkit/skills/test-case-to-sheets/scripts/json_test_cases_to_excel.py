@@ -78,11 +78,11 @@ def project_rows(data):
     from case_v4 import sorted_rows
     module = data.path.parent
     for row in sorted_rows(data.cases):
-        fp = row["functional_point_id"]
+        fp = row.get("functional_point_id", "")
         steps = row["steps"]
         yield {
             **row, "project": module.parent.name, "module": module.name,
-            "point": data.points.get(fp, "").partition("_")[2],
+            "functional_point_id": fp, "point": data.points.get(fp, "").partition("_")[2],
             "precondition": numbered(row["precondition"]),
             "steps": numbered(s["action"] for s in steps),
             "expected": numbered(s["expected"] for s in steps),
