@@ -1,16 +1,20 @@
 """Synthetic V4 acceptance checks shared by all three skills."""
-import copy
 import json
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from test_contract_and_export import SKILLS, EXPORT, REVIEW, fixture
-from test_case_contract import read_input, ValidationError
-
+SKILLS = Path(__file__).resolve().parents[1] / "plugins/qa-testing-toolkit/skills"
 GEN = SKILLS / "test-case-generator/scripts"
+REVIEW = SKILLS / "test-case-reviewer/scripts/validate_test_artifacts.py"
+EXPORT = SKILLS / "test-case-to-sheets/scripts/json_test_cases_to_excel.py"
+sys.path.insert(0, str(GEN))
+from case_v4 import read_v4 as read_input, ValidationError
+
 CONTRACT = GEN / "test_case_contract.py"
 
 
@@ -27,8 +31,15 @@ def write(path, data):
     return path
 
 
+def git(root, *args):
+    return subprocess.check_output(
+        ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.quotePath=false", "-c", "user.name=QA",
+         "-c", "user.email=qa@example.invalid", "-c", "commit.gpgsign=false", *args],
+        cwd=root, text=True).strip()
+
+
 def sample(i=1, fp="FP-001"):
-    return dict(case_id=f"TC-{fp.replace('-', '')}-{i:03}", functional_point_id=fp,
+    return dict(case_id=f"TC-REC-{i:04}", functional_point_id=fp,
                 title=f"查看第 {i} 条记录", priority="P1", case_type="功能用例",
                 platforms=["desktop", "mobile"], destructive=False, tags=["核心流程"],
                 backend_required=True, precondition=["已有测试记录"],
@@ -51,7 +62,7 @@ class V4Test(unittest.TestCase):
         self.folder = self.module / "cases/FP-001_查看记录"
 
     def prepare(self):
-        write(self.entry, {"schema_version": "4.0", "metadata": {}})
+        write(self.entry, {"schema_version": "4.0", "module_code": "REC", "last_case_no": 2})
         for i in (2, 1):
             row = sample(i)
             write(self.folder / (row["case_id"] + ".json"), row)
@@ -60,24 +71,16 @@ class V4Test(unittest.TestCase):
         self.prepare()
         write(self.folder / "config.json", {"theme": "light"})
         before = snapshot(self.root)
-        for path in (self.module, self.entry, self.folder / "TC-FP001-002.json"):
+        for path in (self.module, self.entry, self.folder / "TC-REC-0002.json"):
             results = [json.loads(run(tool, path, "--json")) for tool in (CONTRACT, REVIEW, EXPORT)]
             self.assertEqual(results[0], results[1])
             self.assertEqual(results[0], results[2])
             self.assertEqual(results[0]["cases"], [sample(2)] if path.parent == self.folder else [sample(), sample(2)])
         self.assertEqual(snapshot(self.root), before)
-        source = write(self.root / "old.json", fixture())
-        for tool in (CONTRACT, REVIEW, EXPORT):
-            self.assertEqual(json.loads(run(tool, source, "--json"))["cases"], fixture()["cases"])
 
     def generate(self, rows=(), **kwargs):
         from generate_cases import generate
-        # Exercise legacy update semantics on an existing unnumbered V4 module.
-        if rows and not self.module.exists():
-            write(self.entry, {"schema_version": "4.0"})
-            first = rows[0]
-            write(self.module / "cases" / first["functional_point_id"] / (first["case_id"] + ".json"), first)
-        return generate(self.root, "项目", "记录", rows, **kwargs)
+        return generate(self.root, "项目", "记录", rows, module_code="REC", **kwargs)
 
     def test_S02_one_module(self):
         row = sample()
@@ -100,7 +103,7 @@ class V4Test(unittest.TestCase):
             self.assertEqual(read_input(path).cases, [case])
 
     def test_S04_rename(self):
-        rows = [sample(), dict(sample(2), title="无权限时禁止查看", case_id="TC-SMOKE-001")]
+        rows = [sample(), dict(sample(2), title="无权限时禁止查看")]
         self.generate(rows, points={"FP-001": "查看记录"})
         before = snapshot(self.folder)
         self.generate(points={"FP-001": "查看明细"})
@@ -110,19 +113,21 @@ class V4Test(unittest.TestCase):
 
     def test_S05_reserve_ids(self):
         self.generate([sample(), sample(2)])
-        self.generate(delete=["TC-FP001-002"])
+        self.generate(delete=["TC-REC-0002"])
         row = sample(3)
         row.pop("case_id")
         self.generate([row])
         self.assertEqual(read_input(self.entry).cases, [sample(), sample(3)])
         with self.assertRaisesRegex(ValidationError, "已删除"):
             self.generate([sample(2)])
-        old = fixture()
-        old["cases"][0]["case_id"] = "TC-FP001-009"
-        self.generate([dict(row, title="历史快照之后的新场景")], history=[write(self.root / "old.json", old)])
-        self.assertIn("TC-FP001-010", read_input(self.entry).paths)
+        old = self.root / "older/项目/记录"
+        write(old / "module.json", dict(schema_version="4.0", module_code="REC", last_case_no=9))
+        for n in (1, 3, 9):
+            write(old / "cases/FP-001" / (sample(n)["case_id"] + ".json"), sample(n))
+        self.generate([dict(row, title="历史快照之后的新场景")], history=[old])
+        self.assertIn("TC-REC-0010", read_input(self.entry).paths)
         with self.assertRaisesRegex(ValidationError, "1、2"):
-            self.generate([row | {"case_id":"A"}, row | {"case_id":"a"}])
+            self.generate([sample(), sample()])
 
     def test_S06_pairs(self):
         self.generate([sample()])
@@ -138,24 +143,25 @@ class V4Test(unittest.TestCase):
         self.generate([dict(sample(), platforms=["desktop"])])
         first = self.entry.read_bytes()
         self.generate([dict(sample(2), platforms=["mobile"])])
-        self.assertEqual(self.entry.read_bytes(), first)
-        self.assertEqual(json.loads(first), {"schema_version":"4.0",
+        self.assertEqual(json.loads(first)["last_case_no"], 1)
+        second = self.entry.read_bytes()
+        self.assertEqual(json.loads(second), {"schema_version":"4.0", "module_code":"REC", "last_case_no":2,
                             "metadata":{"artifacts":{"summary":"./记录_测试用例总结.md"}}})
         self.assertEqual(read_input(self.module).report()["platforms"], ["desktop", "mobile"])
         self.generate(delete=[sample(2)["case_id"]])
         self.assertEqual(read_input(self.module).report()["platforms"], ["desktop"])
-        self.assertEqual(self.entry.read_bytes(), first)
+        self.assertEqual(self.entry.read_bytes(), second)
 
     def test_S08_local_and_module_errors(self):
         self.prepare()
-        path = self.folder / "TC-FP001-001.json"
+        path = self.folder / "TC-REC-0001.json"
         second = self.folder.with_name("FP-002") / path.name
         write(second, dict(sample(), functional_point_id="FP-002"))
         self.assertEqual(read_input(path).cases, [sample()])
         err = run(REVIEW, self.module, success=False)
         self.assertIn(str(path), err)
         self.assertIn(str(second), err)
-        write(second, dict(sample(), case_id="tc-fp001-001"))
+        write(second, dict(sample(), case_id="tc-rec-0001"))
         self.assertIn("大小写", run(REVIEW, self.module, success=False))
         second.unlink()
         write(path, dict(sample(), functional_point_id="FP-002"))
@@ -169,32 +175,13 @@ class V4Test(unittest.TestCase):
         write(path, dict(sample(), case_id="TC-OLD"))
         self.assertIn("文件名", run(REVIEW, self.module, success=False))
         write(path, sample())
-        write(self.entry, {"schema_version":"4.0", "metadata":{"platform":"web"}})
+        write(self.entry, {"schema_version":"4.0", "module_code":"REC","last_case_no":2,"metadata":{"platform":"web"}})
         self.assertIn("platform", run(REVIEW, self.module, success=False))
-        write(self.entry, {"schema_version":"4.0", "metadata":{"source":"../outside.md"}})
+        write(self.entry, {"schema_version":"4.0", "module_code":"REC","last_case_no":2,"metadata":{"source":"../outside.md"}})
         self.assertIn("metadata.source", run(REVIEW, self.module, success=False))
-
-    def test_S08_scope_conflict(self):
-        from case_scope import discover
-        self.prepare()
-        path = write(self.module / "历史.json", fixture())
-        write(self.root / "项目/另一个/任意.json", fixture())
-        result = discover(self.root)
-        self.assertEqual(len(result["modules"]), 2)
-        self.assertIn("历史.json", str(result["errors"]))
-        self.assertIn("module.json", str(result["errors"]))
-        self.assertIn("并存", run(CONTRACT, self.module, success=False))
-        path.unlink()
-        row, = discover(self.root, module="记录", platform="desktop")["modules"]
-        self.assertEqual(row["platforms"], ["desktop", "mobile"])
-        self.assertNotIn("platform", row)
-        self.entry.write_text("{")
-        self.assertIn("module.json", str(discover(self.root)["errors"]))
-        self.assertEqual(discover(self.root, module="另一个")["modules"][0]["version"], "3.0")
 
     def test_S09_incremental(self):
         from check_case_update import compare
-        import shutil
         self.generate([sample(i) for i in range(1,11)], points={"FP-001":"查看记录"})
         old = self.root / "before/项目/记录"
         shutil.copytree(self.module, old)
@@ -203,12 +190,12 @@ class V4Test(unittest.TestCase):
         changed["steps"][1]["expected"] = "显示指定的唯一编号"
         self.generate([changed])
         self.assertEqual([k for k,v in snapshot(self.module).items() if before.get(k) != v],
-                         ["cases/FP-001_查看记录/TC-FP001-003.json"])
+                         ["cases/FP-001_查看记录/TC-REC-0003.json"])
         self.assertEqual(compare(old,self.module,allow_field=["steps"])["errors"], [])
         batch = [changed, sample(11), sample(12)]
         self.generate(batch)
         after = snapshot(self.module)
-        self.assertEqual(len([k for k,v in after.items() if before.get(k)!=v]), 4)
+        self.assertEqual(len([k for k,v in after.items() if before.get(k)!=v]), 5)
         result = compare(old,self.module)
         self.assertEqual(result["modified"],{changed["case_id"]:["steps"]})
         self.assertEqual(result["unchanged"],9)
@@ -217,29 +204,6 @@ class V4Test(unittest.TestCase):
         self.assertEqual(self.generate(batch)["write"], [])
         self.assertEqual(after,snapshot(self.module))
         self.assertFalse(list(self.root.rglob("*.xlsx")))
-
-    def test_S10_compatible_preview(self):
-        source = write(self.module / "原件.json", fixture())
-        before = source.read_bytes()
-        run(EXPORT, source)
-        self.assertEqual(source.read_bytes(), before)
-        doc = fixture()
-        row = doc["cases"][0]
-        row.update(case_id="TC-SMOKE-001", title="冒烟", tags=["desktop","核心","mobile","desktop"],
-                   steps=["打开", "查看"], expected=["显示列表", "记录一致\n状态不变"], vendor={"x":7})
-        write(source, doc)
-        original = source.read_bytes()
-        result = json.loads(run(REVIEW,source,"--compat"))
-        self.assertEqual(result["raw"], doc)
-        self.assertEqual(result["cases"][0]["steps"][1]["expected"], "记录一致\n状态不变")
-        self.assertEqual(result["cases"][0]["platforms"],["desktop","mobile"])
-        self.assertTrue(result["warnings"])
-        self.assertEqual(result["extensions"][0]["value"], {"x":7})
-        run(EXPORT, source, "--compat")
-        self.assertEqual(source.read_bytes(), original)
-        self.assertFalse(self.entry.exists())
-        with self.assertRaisesRegex(ValidationError, "V3"):
-            self.generate([sample()])
 
     def test_S11_dimensions(self):
         rows = [sample(), dict(sample(2),destructive=True,backend_required=False),
@@ -273,14 +237,14 @@ class V4Test(unittest.TestCase):
         self.assertIn("统计",run(REVIEW,self.entry,"--summary",summary,success=False))
 
     def test_S13_source(self):
-        from check_case_links import check_links
         self.generate([sample()])
         self.assertNotIn("source",read_input(self.entry).metadata)
         self.assertEqual(len(list(self.root.rglob("*.md"))),1)
         source = self.module / "已有需求.md"
         source.write_text("约定")
         self.generate(source="./已有需求.md")
-        self.assertEqual(check_links(self.module,self.root)[0]["source"], source)
+        self.assertEqual(json.loads(run(CONTRACT, self.module, "--root", self.root,
+                                        "--links", "--json"))["materials"]["source"], str(source))
         self.generate(source="已有需求.md")
         (self.root / "已有需求.md").write_text("另一份")
         err = run(REVIEW,self.entry,"--root",self.root,success=False)
@@ -295,10 +259,7 @@ class V4Test(unittest.TestCase):
         self.assertTrue(result.warnings)
 
     def git(self, *args):
-        return subprocess.check_output(
-            ["git", "-c", "core.quotePath=false", "-c", "user.name=QA",
-             "-c", "user.email=qa@example.invalid", "-c", "commit.gpgsign=false",
-             *args], cwd=self.root, text=True).strip()
+        return git(self.root, *args)
 
     def test_S14_git_scope(self):
         self.git("init", "-q", "-b", "test-input")
@@ -319,7 +280,7 @@ class V4Test(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached"), "")
         self.git("add", "-A", "--", "项目/记录")
         diff = self.git("diff", "--cached", "--name-status", "--find-renames=100%")
-        self.assertEqual(sorted(line.split("\t")[0] for line in diff.splitlines()), ["A", "D", "M", "M", "R100"])
+        self.assertEqual(sorted(line.split("\t")[0] for line in diff.splitlines()), ["A", "D", "M", "M", "M", "R100"])
         self.assertIn("FP-001_浏览记录", diff)
         self.assertEqual(self.git("diff", "--name-only"), "说明.md")
 
@@ -330,7 +291,7 @@ class V4Test(unittest.TestCase):
         row["platforms"].reverse()
         quote = dict(row, tags=[], cleanup=[], requirement_ids=[], acceptance_criteria_ids=[],
                      platforms=sorted(row["platforms"]), functional_point_name="查看记录",
-                     source_path="项目/记录/cases/FP-001/TC-FP001-001.json")
+                     source_path="项目/记录/cases/FP-001/TC-REC-0001.json")
         thread = {"quote": json.dumps(quote)}
         self.assertIsNone(compare_anchor(thread, row))
         self.assertIsNone(compare_anchor({"field": "platforms", "quote": quote["platforms"]}, row))
@@ -346,10 +307,7 @@ class V4Test(unittest.TestCase):
         tool = GEN / "read_review_feedback.py"
         self.git("init", "-q", "-b", "input/a")
         self.generate([sample()])
-        other = self.root / "项目" / "其他"
-        write(other / "module.json", {"schema_version":"4.0"})
-        write(other / "cases/FP-001/TC-FP001-001.json", sample())
-        generate(self.root, "项目", "其他", [sample()])
+        generate(self.root, "项目", "其他", [dict(sample(), case_id="TC-OTH-0001")], module_code="OTH")
         self.git("add", ".")
         self.git("commit", "-qm", "用例")
         sha = self.git("rev-parse", "HEAD")
@@ -357,7 +315,6 @@ class V4Test(unittest.TestCase):
         self.git("switch", "-qc", "notes/a")
         path = "项目/记录/module.json"
         self.assertEqual(feedback_path(path), "项目/记录/review.json")
-        self.assertEqual(feedback_path(path, v4=False), "项目/记录/module.review.json")
         comment = dict(case_id=sample()["case_id"], status="open", blocking=1,
                        field="steps[0].expected", text="待确认", target_commit_sha=sha,
                        anchor_outdated=0, quote=sample()["steps"][0]["expected"])
@@ -390,23 +347,13 @@ class V4Test(unittest.TestCase):
         self.assertEqual(self.git("status", "--short"), before)
         self.assertEqual(self.git("branch", "--show-current"), "input/a")
 
-    def test_S16_cleanup_and_legacy_action(self):
-        from legacy_v3 import preview
+    def test_S16_cleanup(self):
         self.generate([sample(), dict(sample(2), cleanup=["清空临时列表", "退出测试账号"])])
         view = run(REVIEW, self.module, "--details")
         self.assertEqual(view.count("清理操作"), 1)
         self.assertIn("2. 退出测试账号", view)
         self.assertLess(view.index("2. 查看记录"), view.index("清理操作"))
-        self.assertNotIn("清理操作", run(REVIEW, self.module / "cases/FP-001/TC-FP001-001.json", "--details"))
-        source = fixture()
-        case = source["cases"][0]
-        case.update(steps="1. 清空临时列表", expected="1. 列表为空")
-        p = write(self.root / "v3.json", source)
-        item = preview(p)["cases"][0]
-        self.assertNotIn("cleanup", item)
-        self.assertEqual(item["steps"], [{"action":"清空临时列表", "expected":"列表为空"}])
-        case["cleanup"] = ["退出测试账号"]
-        self.assertEqual(preview(write(p, source))["cases"][0]["cleanup"], ["退出测试账号"])
+        self.assertNotIn("清理操作", run(REVIEW, self.module / "cases/FP-001/TC-REC-0001.json", "--details"))
         with self.assertRaisesRegex(ValidationError, "cleanup"):
             self.generate([dict(sample(), cleanup="清理")])
 
@@ -421,37 +368,34 @@ class V4Test(unittest.TestCase):
             return [dict(zip(rows[0], values)) for values in rows[1:]]
 
     def test_S18_independent_xlsx(self):
-        root = Path(__file__).parent / "fixtures/manual-v4"
-        module = Path("示例项目/记录")
-        current = root / "v4" / module
-        old = root / "v3" / module / "旧版.json"
-        before = snapshot(root)
+        first = dict(sample(), requirement_ids=["REQ-001"], acceptance_criteria_ids=["AC-001"])
+        second = dict(sample(2), tags=["冒烟"], platforms=["web"])
+        second.pop("backend_required")
+        third = dict(sample(3, "FP-002"), destructive=True, platforms=["desktop"],
+                     backend_required=False, cleanup=["恢复隔离样本"], tags=[])
+        self.generate([first, second, third], points={"FP-001":"查看记录"})
+        current = self.module
+        before = snapshot(current)
         xlsx = self.root / "实际.xlsx"
         run(EXPORT, current, "-o", xlsx)
         rows = self.workbook(xlsx)
         self.assertEqual(len(rows), 3)
         self.assertEqual(len(rows[0]), 19)
         a, c, b = rows
-        self.assertEqual([r["用例ID"] for r in rows], ["TC-FP001-001", "TC-SMOKE-001", "TC-FP002-001"])
+        self.assertEqual([r["用例ID"] for r in rows], [sample(i)["case_id"] for i in (1, 2, 3)])
         self.assertEqual([r["后端测试"] for r in rows], ["是", "未设置", "否"])
         self.assertEqual([r["业务标签"] for r in rows], ["核心流程", "冒烟", ""])
         self.assertEqual([r["破坏性"] for r in rows], ["否", "否", "是"])
         self.assertEqual([r["适用端"] for r in rows], ["desktop|mobile", "web", "desktop"])
-        self.assertEqual(a["操作步骤"], "1. 打开记录列表\n2. 选择目标记录")
-        self.assertEqual(a["预期结果"], "1. 列表显示名称\n编号可见\n2. 详情中的编号与列表一致")
+        self.assertEqual(a["操作步骤"], "1. 打开列表\n2. 查看记录")
+        self.assertEqual(a["预期结果"], "1. 显示记录\n名称可读\n2. 编号一致")
         self.assertEqual([a[k] for k in ("项目","模块","功能点编号","功能点名称","需求编号","验收标准编号")],
-                         ["示例项目","记录","FP-001","查看记录","REQ-001","AC-001"])
+                         ["项目","记录","FP-001","查看记录","REQ-001","AC-001"])
         self.assertEqual(c["清理操作"], "")
         self.assertEqual(b["清理操作"], "1. 恢复隔离样本")
-        run(EXPORT, current / "cases/FP-001_查看记录/TC-SMOKE-001.json", "-o", xlsx)
+        run(EXPORT, current / "cases/FP-001_查看记录/TC-REC-0002.json", "-o", xlsx)
         self.assertEqual(rows, self.workbook(xlsx))
-        run(EXPORT, old, "--compat", "-o", xlsx)
-        for row, original in zip(rows, self.workbook(xlsx)):
-            self.assertEqual({**row, "功能点名称":""}, original)
-        saved = xlsx.read_bytes()
-        run(EXPORT, root / "invalid" / module / "需核对.json", "--compat", "-o", xlsx, success=False)
-        self.assertEqual(saved, xlsx.read_bytes())
-        self.assertEqual(before, snapshot(root))
+        self.assertEqual(before, snapshot(current))
 
     def test_S18_export_after_incremental_changes(self):
         self.generate([sample(n) for n in range(1,11)])
@@ -471,13 +415,14 @@ class V4Test(unittest.TestCase):
     def test_replayed_draft_and_number_floor(self):
         draft = sample(7)
         del draft["case_id"]
-        self.generate([sample(5)])
+        self.generate([sample(i) for i in range(1, 6)])
+        self.generate(delete=["TC-REC-0004"])
         self.generate([draft])
         before = snapshot(self.root)
         self.assertEqual(self.generate([draft])["write"], [])
         self.assertEqual(snapshot(self.root), before)
-        self.assertIn("TC-FP001-006", read_input(self.entry).paths)
-        with self.assertRaisesRegex(ValidationError, "高于"):
+        self.assertIn("TC-REC-0006", read_input(self.entry).paths)
+        with self.assertRaisesRegex(ValidationError, "已删除"):
             self.generate([sample(4)])
         self.assertEqual(snapshot(self.root), before)
 
@@ -486,13 +431,13 @@ class V4Test(unittest.TestCase):
         write(self.folder / "mapping.json", {"case_id":sample()["case_id"], "assertions":[]})
         write(self.folder / "review.json", {"workflow_mode":"case-review", "comments":[]})
         self.assertEqual(read_input(self.module).cases,[sample(),sample(2)])
-        old = write(self.module / "archive/旧版.json", fixture())
+        old = write(self.module / "archive/旧版.json", dict(schema_version="3.0", cases=[sample()]))
         self.assertIn(str(old), run(CONTRACT, self.module, success=False))
-        with self.assertRaisesRegex(ValidationError, "V3"):
+        with self.assertRaisesRegex(ValidationError, "旧格式"):
             self.generate([sample(3)])
         old.unlink()
-        write(self.folder / "TC-FP001-001.json", {})
-        self.assertIn("case_id",run(CONTRACT,self.folder / "TC-FP001-001.json",success=False))
+        write(self.folder / "TC-REC-0001.json", {})
+        self.assertIn("case_id",run(CONTRACT,self.folder / "TC-REC-0001.json",success=False))
 
     def test_publish_rollback_on_write_failure(self):
         from unittest.mock import patch
@@ -501,7 +446,7 @@ class V4Test(unittest.TestCase):
         before = {p:b for p,(b,_) in snapshot(self.root).items()}
         original = generate_cases.atomic
         def fail(path, data):
-            if path.name == "TC-FP001-003.json":
+            if path.name == "TC-REC-0003.json":
                 raise OSError("模拟磁盘写入失败")
             original(path, data)
         with patch.object(generate_cases, "atomic", fail):
@@ -521,14 +466,16 @@ class V4Test(unittest.TestCase):
             link.symlink_to(outside)
         except OSError:
             self.skipTest("当前平台不允许创建符号链接")
-        write(self.entry, {"schema_version":"4.0","metadata":{"source":"./引用.md"}})
+        write(self.entry, {"schema_version":"4.0","module_code":"REC","last_case_no":2,"metadata":{"source":"./引用.md"}})
         self.assertIn("符号链接", run(CONTRACT,self.entry,success=False))
 
     def test_numeric_order_and_batched_git(self):
         from read_review_feedback import Repository, git_module
         self.git("init", "-q", "-b", "bulk")
-        rows = [sample(1, "FP-1000"), sample(1000), sample(999), sample(1, "FP-999")]
-        self.generate(rows)
+        rows = [sample(1, "FP-1000"), sample(10000), sample(9999), sample(2, "FP-999")]
+        write(self.entry, dict(schema_version="4.0", module_code="REC", last_case_no=10000))
+        for row in rows:
+            write(self.module / "cases" / row["functional_point_id"] / (row["case_id"] + ".json"), row)
         self.git("add", ".")
         self.git("commit", "-qm", "跨位数编号")
         repo = Repository(self.root)
@@ -536,7 +483,7 @@ class V4Test(unittest.TestCase):
         expected = [rows[2], rows[1], rows[3], rows[0]]
         self.assertEqual(read_input(self.entry).cases, expected)
         path = "项目/记录/module.json"
-        self.assertEqual(git_module(repo, sha, path, repo.read(sha, path))["cases"], expected)
+        self.assertEqual(git_module(repo, sha, path, repo.read(sha, path)).cases, expected)
         out = self.root / "跨位数.xlsx"
         run(EXPORT, self.entry, "-o", out)
         self.assertEqual([r["用例ID"] for r in self.workbook(out)], [r["case_id"] for r in expected])
@@ -551,11 +498,17 @@ class V4Test(unittest.TestCase):
         repo = Repository(self.root)
         sha = repo.resolve("HEAD")
         entry = "项目/记录/module.json"
-        self.assertEqual(git_module(repo, sha, entry, repo.read(sha, entry))["cases"], rows)
+        self.assertEqual(git_module(repo, sha, entry, repo.read(sha, entry)).cases, rows)
+        original = shutil.copytree(self.module, self.root / "before/项目/记录")
         rows[516]["steps"][0]["expected"] = "仅变更第 517 条预期"
         plan = self.generate([rows[516]])
-        self.assertEqual(plan["write"], [str(self.folder / "TC-FP001-517.json")])
+        self.assertEqual(plan["write"], [str(self.folder / "TC-REC-0517.json")])
         self.assertFalse(self.generate(rows)["write"])
+        diff = json.loads(run(GEN / "check_case_update.py", original, self.module,
+                              "--allow-id", "TC-REC-0517", "--allow-field", "steps", "--json"))
+        self.assertEqual(diff["modified"], {"TC-REC-0517": ["steps"]})
+        self.assertEqual(diff["unchanged"], 999)
+        self.assertTrue(diff["summary_checked"])
         out = self.root / "汇总.xlsx"
         run(EXPORT, self.entry, "-o", out)
         exported = self.workbook(out)

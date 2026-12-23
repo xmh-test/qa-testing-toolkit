@@ -5,10 +5,10 @@
 ## 确认输入
 
 1. 核实仓库、远端、输入分支和来源提交。用 `git status --short --untracked-files=all`、`git diff --cached --name-status`、`git rev-parse HEAD` 记录原有改动和基线。工作区与基线不同要单独记录。只在用户明确要求读评论时使用[反馈说明](review-feedback.md)。
-2. 用 `python3 scripts/case_scope.py --root "$REPO" --project "$PROJECT" --module "$MODULE"` 确认唯一入口和材料。跳过可选的 `test_cases/` 或 `4-test_cases/`，再取项目和模块。V4 以 `module.json` 和 `cases/` 为准，平台汇总所有用例的适用端。V3 按汇总 JSON 内容发现。入口冲突先停止该模块。仅在明确处理旧批次时使用 `--legacy-batches`。
-3. 按[协议](test_case_schema_v4.md)核对本地引用，`python3 scripts/check_case_links.py "$ENTRY" --root "$REPO"`。只解析仓库内唯一目标。文字和网址按原文保留。无需新增需求。外部绝对路径不读取。已有来源和总结应在同一输入提交中可访问。
+2. 用 `python3 scripts/check_project.py --scan --root "$REPO"` 只读列出模块入口、编号、适用端、用例数和材料。可加 `--project "$PROJECT" --module "$MODULE" --platform desktop` 按名称和适用端过滤。扫描支持根目录直接包含项目，或先经过 `test_cases/`、`4-test_cases/` 等一级目录。找到唯一入口后核对 `module.json` 和 `cases/`。检查 `errors` 和退出码，不能将输入错误当成零条用例。
+3. 用 `python3 scripts/test_case_contract.py "$ENTRY" --root "$REPO" --links --json` 校验完整模块，查看 `materials` 中的需求和总结。按[协议](test_case_schema_v4.md)只解析仓库内唯一目标。缺失的材料列为警告，歧义或越界则停止。网址和文字按原文保留。已有来源和总结应在同一输入提交中可访问。
 
-并行新增用例时，合并前对共同基线、最新主线和候选的项目目录运行[离线并行检查](module-numbers.md)。同号冲突先人工确认归属。换号对照、登记、预检报告及工作副本放在业务树外，禁止将对照文件当成自动继承审批的授权。
+并行新增用例时，合并前对共同基线、最新主线和候选的项目目录运行[离线并行检查](module-numbers.md)。同号冲突先人工确认归属。登记、预检报告及工作副本放在业务树外。
 
 ## 分辨预期差异
 
@@ -20,7 +20,7 @@ git diff --name-status --find-renames
 git ls-files --others --exclude-standard
 ```
 
-未跟踪的新文件不会出现在普通 diff 中。逐个核对新增文件和删除路径，特别留意其他模块、原有暂存改动、迁移报告及临时输出。获得暂存授权后只传确认过的新旧文件路径，不能将无关文件整目录加入。
+未跟踪的新文件不会出现在普通 diff 中。逐个核对新增文件和删除路径，特别留意其他模块、原有暂存改动、临时输出。获得暂存授权后只传确认过的新旧文件路径，不能将无关文件整目录加入。
 
 ```sh
 git add -A -- "$OLD_PATH" "$NEW_PATH"
@@ -29,4 +29,4 @@ git diff --cached --check
 git diff --cached -- "$MODULE_PATH"
 ```
 
-检查 A、D、M 和 R 涉及的每个路径。相似模板也可能被误判为更名。上面只识别内容完全相同的文件，修改过的更名会显示为删除加新增，按 ID 核实。若暂存区已有无关改动，保留原状，避免扩入本次提交。迁移切换须一次提交完整模块，避免双入口或半套文件。按授权记录提交 SHA 和推送结果，遇到冲突、拒绝或状态未知先核实，禁止强推覆盖。
+检查 A、D、M 和 R 涉及的每个路径。相似模板也可能被误判为更名。上面只识别内容完全相同的文件，修改过的更名会显示为删除加新增，按 ID 核实。若暂存区已有无关改动，保留原状，避免扩入本次提交。按授权记录提交 SHA 和推送结果，遇到冲突、拒绝或状态未知先核实，禁止强推覆盖。

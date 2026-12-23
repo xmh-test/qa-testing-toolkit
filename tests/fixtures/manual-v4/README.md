@@ -1,10 +1,7 @@
-# 手工用例联合验收样本
+# 历史格式拒绝测试
 
-完全合成的数据。将 `v3/` 和 `v4/` 分别作为内容根目录，放在隔离仓库的不同输入分支或分开导入。不要同时放入同一模块。`invalid/` 只用于负向预检。`expected.json` 供测试断言使用，不放入用例目录。
+这里保留原始合成样本。`v3/` 是汇总文件，`v4/` 是缺少模块编码与流水高位的早期入口，`invalid/` 包含无效输入。`expected.json` 记录当时的预期，不能作为当前格式依据。
 
-- 示例项目 / 记录有三条。A 为 `TC-FP001-001`，B 为 `TC-FP002-001`，C 为 `TC-SMOKE-001`。预期导出顺序为 A、C、B。A 的第一步预期有两行，B 有独立清理动作，C 没有后端标记。原 V3 同时覆盖编号文本、数组、历史标题和自定义标签，请用 `--compat` 对照。
-- 第二项目 / 记录只有一条桌面端用例，无总结。其 ID 与 A 相同，可验证跨项目隔离。将此模块单独放到另一隔离分支的同名模块路径可验证分支范围，按目录识别身份。
-- 先核对新导入数据，评审操作使用独立的测试账号。要复现 04 清单的筛选场景，在平台通过 A、保留 B 待评审、带评论拒绝 C。`seed_reviews_after_import` 表示这些操作完成后的预期，与原始输入分开。
-- 负向样本有两个相同 ID、第 2 条预期缺失、未知风险、缺失功能点和未知扩展字段。预检失败，应保留原输入和上次有效版本，无 V4 输出。
+从插件根目录运行 `python3 -B -m unittest discover -s tests -p 'test_contract_and_export.py'`。当前生成、评审和导出应拒绝这些格式，保留输入原件及已有工作簿。
 
-在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -p 'test_migrate_v4.py'`。这里保存旧编号快照。显式 V3 转换按 `id_changes` 逐项复核新编号、预期内容和重复输出。旧 V4 换号另有[合成联调命令](../../../plugins/qa-testing-toolkit/skills/test-case-generator/references/module-numbers.md)。平台导入、页面状态和分支联调另行验收。
+有效样本由 `tests/test_manual_v4.py` 与 `tests/test_unclassified.py` 在临时目录生成，覆盖有分类、无分类及混合模块。批量样本见[技能行为回归](../../skill_regression.md)。

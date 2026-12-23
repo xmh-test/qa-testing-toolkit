@@ -4,7 +4,7 @@ Convert test-case JSON files to Excel .xlsx files.
 
 Usage:
   python3 scripts/json_test_cases_to_excel.py test_cases/示例项目/记录/module.json
-  python3 scripts/json_test_cases_to_excel.py input.json -o output.xlsx
+  python3 scripts/json_test_cases_to_excel.py test_cases/示例项目/记录 -o output.xlsx
 
 The script uses only Python standard-library modules and writes a real .xlsx
 workbook directly, so no pandas/openpyxl dependency is required.
@@ -27,30 +27,9 @@ from xml.etree import ElementTree as ET
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "test-case-generator" / "scripts"))
-from test_case_contract import read_input
+from case_v4 import read_v4
 
 
-BASE_COLUMNS = [
-    ("序号", "__index__"),
-    ("用例名称", "title"),
-    ("所属目录", "directory"),
-    ("标签", "tags"),
-    ("优先级", "priority"),
-    ("用例类型", "case_type"),
-    ("前置条件", "precondition"),
-    ("步骤", "steps"),
-    ("预期结果", "expected"),
-    ("功能模块", "functional_module"),
-]
-
-TRACE_COLUMNS = [
-    ("用例ID", "case_id"),
-    ("需求编号", "requirement_ids"),
-    ("验收标准编号", "acceptance_criteria_ids"),
-    ("功能点编号", "functional_point_id"),
-]
-BASE_COLUMN_WIDTHS = [8, 44, 24, 22, 10, 18, 42, 48, 54, 18]
-TRACE_COLUMN_WIDTHS = [20, 20, 20, 16]
 PIPE_LIST_FIELDS = {"tags", "requirement_ids", "acceptance_criteria_ids"}
 PRIORITY_STYLES = {"P0": 2, "P1": 3, "P2": 4, "P3": 5}
 INVALID_XML_RE = re.compile(
@@ -75,9 +54,8 @@ def numbered(items):
 
 
 def project_rows(data):
-    from case_v4 import sorted_rows
     module = data.path.parent
-    for row in sorted_rows(data.cases):
+    for row in data.cases:
         fp = row.get("functional_point_id", "")
         steps = row["steps"]
         yield {
@@ -93,17 +71,10 @@ def project_rows(data):
         }
 
 
-def read_export(path, root=None, compat=False):
-    from case_v4 import CaseSet
-    if compat:
-        from legacy_v3 import preview
-        result = preview(path)
-        if result["errors"]:
-            raise ValueError(json.dumps(result["errors"], ensure_ascii=False))
-        return CaseSet("3.0", path, result["cases"], warnings=result["warnings"])
-    data = read_input(path, root)
-    if data.version == "4.0" and data.single:
-        data = read_input(next(p.parent for p in data.path.parents if p.name == "cases"), root)
+def read_export(path, root=None):
+    data = read_v4(path, root)
+    if data.single:
+        data = read_v4(next(p.parent for p in data.path.parents if p.name == "cases"), root)
     return data
 
 
@@ -111,11 +82,11 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="将测试用例 JSON 转换为 Excel .xlsx 文件。",
     )
-    parser.add_argument("json_file", help="V4 模块、入口、单条或旧版 JSON 路径")
+    parser.add_argument("json_file", help="V4 模块、入口或单条 JSON 路径")
     parser.add_argument(
         "-o",
         "--output",
-        help="输出 .xlsx 文件路径；默认用 V4 模块名或旧 JSON 文件主名",
+        help="输出 .xlsx 文件路径；默认使用模块名",
     )
     parser.add_argument(
         "--sheet-name",
@@ -124,7 +95,6 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--json", action="store_true", help="只检查聚合结果，不创建表格")
     parser.add_argument("--root", type=Path)
-    parser.add_argument("--compat", action="store_true", help="兼容 V3 数组和既有标题，按拆分列导出")
     return parser.parse_args()
 
 
@@ -194,8 +164,8 @@ def worksheet_xml(
     columns: list[tuple[str, str]] | None = None,
     column_widths: list[int] | None = None,
 ) -> str:
-    columns = columns or BASE_COLUMNS
-    column_widths = column_widths or BASE_COLUMN_WIDTHS
+    columns = columns or V4_COLUMNS
+    column_widths = column_widths or V4_WIDTHS
     row_count = len(cases) + 1
     col_count = len(columns)
     last_ref = cell_ref(max(row_count, 1), col_count)
@@ -401,17 +371,9 @@ def write_xlsx(
     cases: list[dict[str, Any]],
     output_path: Path,
     sheet_name: str,
-    *,
-    with_trace: bool = False,
-    v4: bool = False,
 ) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sheet_name = safe_sheet_name(sheet_name)
-    columns = BASE_COLUMNS + TRACE_COLUMNS if with_trace else BASE_COLUMNS
-    column_widths = BASE_COLUMN_WIDTHS + TRACE_COLUMN_WIDTHS if with_trace else BASE_COLUMN_WIDTHS
-
-    if v4:
-        columns, column_widths = V4_COLUMNS, V4_WIDTHS
     with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", content_types_xml())
         archive.writestr("_rels/.rels", root_rels_xml())
@@ -422,12 +384,12 @@ def write_xlsx(
         archive.writestr("xl/styles.xml", styles_xml())
         archive.writestr(
             "xl/worksheets/sheet1.xml",
-            worksheet_xml(cases, columns, column_widths),
+            worksheet_xml(cases),
         )
 
 
-def verify_xlsx(path: Path, cases: list[dict[str, Any]], with_trace: bool, *, v4=False) -> None:
-    columns = V4_COLUMNS if v4 else BASE_COLUMNS + TRACE_COLUMNS if with_trace else BASE_COLUMNS
+def verify_xlsx(path: Path, cases: list[dict[str, Any]]) -> None:
+    columns = V4_COLUMNS
     ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with zipfile.ZipFile(path) as archive:
         if archive.testzip() is not None:
@@ -459,35 +421,27 @@ def verify_xlsx(path: Path, cases: list[dict[str, Any]], with_trace: bool, *, v4
 def main() -> int:
     args = parse_args()
     json_path = Path(args.json_file).expanduser().absolute()
-    default = json_path / (json_path.name + ".xlsx") if json_path.is_dir() else json_path.with_suffix(".xlsx")
-    output_path = Path(args.output).expanduser().absolute() if args.output else default
     temp_path: Path | None = None
     try:
+        if args.json:
+            print(json.dumps(read_v4(json_path, args.root).report(), ensure_ascii=False, indent=2))
+            return 0
+        data = read_export(json_path, args.root)
+        module = data.path.parent
+        output_path = Path(args.output).expanduser().absolute() if args.output else module / (module.name + ".xlsx")
         if output_path == json_path or output_path.suffix.lower() != ".xlsx":
             raise ValueError("输出必须是独立的 .xlsx 文件，不能覆盖 JSON")
-        if args.json and not args.compat:
-            print(json.dumps(read_input(json_path, args.root).report(), ensure_ascii=False, indent=2))
-            return 0
-        data = read_export(json_path, args.root, args.compat)
-        if args.json:
-            print(json.dumps(data.report(), ensure_ascii=False, indent=2))
-            return 0
-        version, warnings = data.version, data.warnings
-        v4 = version == "4.0" or args.compat
-        if version == "4.0" and not args.output:
-            output_path = data.path.parent / (data.path.parent.name + ".xlsx")
-        cases = list(project_rows(data)) if v4 else data.cases
-        for warning in warnings:
+        cases = list(project_rows(data))
+        for warning in data.warnings:
             print(f"警告：{warning}")
-        with_trace = version != "1.0"
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             prefix=f".{output_path.name}.", suffix=".tmp",
             dir=output_path.parent, delete=False,
         ) as temp_file:
             temp_path = Path(temp_file.name)
-        write_xlsx(cases, temp_path, args.sheet_name, with_trace=with_trace, v4=v4)
-        verify_xlsx(temp_path, cases, with_trace, v4=v4)
+        write_xlsx(cases, temp_path, args.sheet_name)
+        verify_xlsx(temp_path, cases)
         os.replace(temp_path, output_path)
         temp_path = None
     except Exception as exc:

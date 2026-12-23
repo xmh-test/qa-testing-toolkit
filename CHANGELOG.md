@@ -5,7 +5,10 @@
 ## 未发布
 
 - 用例生成、增量修订和评审统一按每一步的预期决定是否共用。相同前置和操作只写一次，等价手势可合写。判据不同、流程不同或有专属及跳过步骤时拆分，并在标题场景中标明差异。保留连续业务流程和必要的跨端联动。
-- 生成预检和实际写入会在落盘前拦截明确的设计冲突。增量检查聚焦变更，评审可按用例编号和步骤定位问题。需核对的单端描述以警告列出。兼容 V4 和严格 V3 的只读评审与增量对比，已有用例无需迁移。
+- 生成预检和实际写入会在落盘前拦截明确的设计冲突。增量检查聚焦变更，评审可按用例编号和步骤定位问题。需核对的单端描述以警告列出。已有编号 V4 用例可直接使用。
+- 用例生成技能精简为 9 个脚本和 5 个命令。模块发现改用 `check_project.py --scan --root`，关联材料检查改用 `test_case_contract.py --links`。生成、增量检查和按需读取评论保留独立入口。
+- 生成、评审、反馈与 Excel 导出统一要求带模块编码和流水高位的 V4。移除 V1 至 V3 兼容、无模块编码的 V4 读写、批次选择、格式迁移、离线换号及旧编号对照。遇到不支持的输入时保留原件。如需核对历史资产，请在隔离副本使用相应的历史发布版本。
+- 同步更新生成、评审、导出与自动化关联说明。补充命令清单、旧输入拒绝、关联材料、编号防复用、评论筛选和 19 列表格回归检查。
 
 ## 0.12.0 · 模块流水编号与无分类用例
 
@@ -40,7 +43,7 @@
 ### 升级与迁移
 
 - **保留原有入口。** V3 总结沿用原模板路径和内容，V4 使用[独立模板](plugins/qa-testing-toolkit/skills/test-case-generator/references/test_case_template_v4.md)。使用文件摘要校验脚本的平台，升级时请重新核对 `test_case_contract.py` 的摘要。若同一模块同时存在多个有效入口，先核对并明确保留哪一份。
-- **按模块试转换。** 非标准 V3 可先用 `--compat` 查看原文和异常。需要迁移时，按[迁移说明](plugins/qa-testing-toolkit/skills/test-case-generator/references/migration.md)运行 `migrate_cases.py` 生成预检报告，再用 `--precheck` 和 `--output` 将副本写入新目录。重号、步骤错位、功能点缺失或风险不明时暂停该模块。核对差异后再切换，原文件保持不变。
+- **按模块试转换。** 非标准 V3 可先用 `--compat` 查看原文和异常。需要迁移时，按迁移说明运行 `migrate_cases.py` 生成预检报告，再用 `--precheck` 和 `--output` 将副本写入新目录。重号、步骤错位、功能点缺失或风险不明时暂停该模块。核对差异后再切换，原文件保持不变。
 - **验证样本。** 新增 [V3/V4 等价样本与预期结果](tests/fixtures/manual-v4/README.md)，覆盖同名模块、后端测试三态、可选材料和迁移异常。回归测试包含 1,000 条用例的 Git 快照读取、单条修改与 Excel 逐行核对。
 
 ## 0.10.1 · 统一平台标签校验与版本发布规则
@@ -59,8 +62,8 @@
 
 ### 用例生成与评审
 
-- **兼容旧数据。** [V3 用例](plugins/qa-testing-toolkit/skills/test-case-generator/references/test_case_schema_v3.md)由 13 个必填字段调整为 12 个，保留 `functional_module` 和追溯字段。局部更新保留旧的 `directory`。纯常规 V1 和 V2 仍支持只读导出，Excel 保持 14 列，所属目录缺失时留空。
-- **识别模块与批次。** [`case_scope.py`](plugins/qa-testing-toolkit/skills/test-case-generator/scripts/case_scope.py) 按用例根目录下的项目和模块目录、`metadata.platform` 及 JSON 内容定位用例。多份时间戳文件仅在同目录、日期可解析且最新批次唯一时自动选择。需求和总结跟随选中的 JSON，分别读取 `metadata.source` 与 `metadata.artifacts.summary`。
+- **兼容旧数据。** V3 用例由 13 个必填字段调整为 12 个，保留 `functional_module` 和追溯字段。局部更新保留旧的 `directory`。纯常规 V1 和 V2 仍支持只读导出，Excel 保持 14 列，所属目录缺失时留空。
+- **识别模块与批次。** `case_scope.py` 按用例根目录下的项目和模块目录、`metadata.platform` 及 JSON 内容定位用例。多份时间戳文件仅在同目录、日期可解析且最新批次唯一时自动选择。需求和总结跟随选中的 JSON，分别读取 `metadata.source` 与 `metadata.artifacts.summary`。
 - **核对局部修改。** [`check_case_update.py`](plugins/qa-testing-toolkit/skills/test-case-generator/scripts/check_case_update.py) 按 ID 列出增删、修改字段和越界变更，检查编号复用、步骤与预期是否一一对应。传入默认总结时同时核对统计和追溯关系。
 - **按需读取评论。** 只有用户明确要求时才运行 [`read_review_feedback.py`](plugins/qa-testing-toolkit/skills/test-case-generator/scripts/read_review_feedback.py)。支持指定输入版本和反馈分支，也可使用本地导出文件。可按用例、解决状态和阻塞属性筛选，保留回复、原始引用、过期标记与目标提交。读取不会更改评论或评审结论。
 - **按任务加载规则。** 单条修订聚焦目标用例和变更依据。大模块按功能点分批设计，合并后检查遗漏、重复和优先级，保留独立语义评审。新增[合成回归样例](tests/skill_regression.md)。

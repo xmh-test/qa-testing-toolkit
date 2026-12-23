@@ -6,8 +6,7 @@ from urllib.parse import quote, unquote
 import re
 from pathlib import Path
 
-from case_v4 import sorted_rows
-from test_case_contract import PRIORITIES, require
+from case_v4 import PRIORITIES, require, sorted_rows
 
 BEGIN = "<!-- qa-v4:begin -->"
 END = "<!-- qa-v4:end -->"
@@ -83,13 +82,8 @@ def check_summary(data, path):
             f"{path} 模块统计或追溯未同步")
 
 
-# Only rewrite unambiguous references in authored summary text. Historical links
-# and their captions, the old-ID column and retired numbers are evidence.
-OLD_COLUMN = re.compile(r"(?:旧|原始?|历史|早期|迁移前|换号前)(?:用例)?(?:ID|编号|号码?|标识)|old[_-]?id", re.I)
 PERMALINK = re.compile(r"(?:https?://|(?:\.\.?/|/))[^ \t\n]*?(?:/|=)[a-fA-F0-9]{7,64}(?=[/#?&)\]\s]|$)")
 LINK = re.compile(r"!?\[[^\]\n]*\](?:\((?P<target>[^)\n]*)\)|\[[^\]\n]*\])|https?://[^\s\])>，。；、]+")
-COLUMN = re.compile(r"(?<!\\)\|")
-HISTORY = re.compile(OLD_COLUMN.pattern + r"\s*[：:=]\s*`?$", re.I)
 
 
 def relocate_links(text, summary_dir, moves):
@@ -114,74 +108,3 @@ def relocate_links(text, summary_dir, moves):
         return match[0][:start] + dest + match[0][start+len(path):]
 
     return LINK.sub(relocate, text)
-
-
-def replace_ids(text, maps, module, unresolved, preserved=None, *, paths=None, summary_dir=""):
-    """Resolve complete Markdown targets before interpreting free-form punctuation."""
-    if not maps:
-        return text
-    preserved = [] if preserved is None else preserved
-    ids = set().union(*(m.keys() for m in maps.values()))
-    others = [re.escape(i) for i in sorted(ids, key=lambda s: (-len(s), s))
-              if not re.fullmatch(r"TC-[A-Za-z0-9_-]+", i)]
-    pattern = re.compile(r"(?<![A-Za-z0-9_-])(?:" + "|".join(others + [r"TC-[A-Za-z0-9_-]+"])
-                         + r")(?![A-Za-z0-9_-])")
-    owned = section(text)
-    lines, managed, old_columns = [], False, set()
-    source_lines = text.splitlines(keepends=True)
-    for n, line in enumerate(source_lines, 1):
-        if owned and BEGIN in line:
-            managed = True
-        if not managed:
-            cells = COLUMN.split(line)
-            if len(cells) == 1:
-                old_columns.clear()
-            elif n < len(source_lines) and re.fullmatch(r"[\s|:-]*-[\s|:-]*", source_lines[n]):
-                old_columns = {i for i, cell in enumerate(cells)
-                               if OLD_COLUMN.search(re.sub(r"[\s`*]", "", cell))}
-            links = []
-            for m in LINK.finditer(line):
-                target = m["target"]
-                if target is None or PERMALINK.search(m[0]) or re.match(r"\s*<?(?:https?:)?//", target):
-                    links.append((m.start(), m.end(), "fixed", None))
-                elif paths is not None:
-                    relative = unquote(re.split(r"[?#]", target.strip().strip("<>"), 1)[0])
-                    if relative.endswith(".json"):
-                        path = posixpath.normpath(posixpath.join(summary_dir, relative))
-                        links.append((m.start(), m.end(), target, paths.get(path)))
-
-            def replacement(match):
-                old = match[0]
-                left = line[:match.start()]
-                evidence = dict(module=module, line=n, reference=old)
-                link = next(((ref, pair) for start, end, ref, pair in links if start <= match.start() < end), None)
-                if (len(COLUMN.findall(left)) in old_columns or HISTORY.search(left)
-                        or link and link[0] == "fixed"):
-                    preserved.append(evidence)
-                    return old
-                if link:
-                    target, pair = link
-                    if pair and pair[0] == old:
-                        return pair[1]
-                    unresolved.append(dict(evidence, qualifier=target))
-                    return old
-                token = re.split(r"[\s\[\]|(`'\"<>，。；、【】「」『』（）:：,;]", left)[-1]
-                owner = module
-                if "/" in token:
-                    parts = token.removeprefix("./").split("/")
-                    if parts[0] == "cases":
-                        owner = module
-                    elif len(parts) == 2 or len(parts) > 2 and parts[1] == "cases":
-                        owner = parts[0]
-                    else:
-                        owner = None
-                if owner not in maps or old not in maps[owner] or "\\" in token:
-                    unresolved.append(dict(evidence, qualifier=token if "/" in token else ""))
-                    return old
-                return maps[owner][old]
-
-            line = pattern.sub(replacement, line)
-        lines.append(line)
-        if END in line:
-            managed = False
-    return "".join(lines)

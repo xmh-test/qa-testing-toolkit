@@ -1,6 +1,4 @@
-"""Synthetic module-number and handoff contract tests."""
-import copy
-import hashlib
+"""Numbered V4 input, ownership, allocation and cross-skill regression checks."""
 import json
 from pathlib import Path
 import shutil
@@ -9,224 +7,9 @@ import sys
 import tempfile
 import unittest
 
-from serial_example import example, git, save
 from test_manual_v4 import GEN, CONTRACT, EXPORT, REVIEW, read_input, run, sample, snapshot, write
-from case_id_map import validate_map, verify_group
 from case_v4 import json_file
 from generate_cases import generate
-from renumber_cases import convert
-from v4_summary import replace_ids
-
-
-class RenumberTests(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.folder = Path(tmp.name).resolve()
-        self.base = self.folder / "example"
-        self.project, self.sha = example(self.base, "4-test_cases")
-        self.root = self.base / "source"
-        self.codes = json_file(self.base / "codes.json")
-        self.out = self.folder / "converted"
-        self.module = self.project / "文件管理"
-        self.new_project = self.out / "tree/4-test_cases/示例项目"
-        self.args = (self.root, self.project, self.codes, self.sha)
-
-    def test_S11_qualified_references_and_evidence(self):
-        shared = "TC-FP001-001"
-        old = "TC-FP001-010"
-        mapping = {"模块甲": {shared: "TC-AAA-0001"}, "模块乙": {shared: "TC-BBB-0004"}}
-        url = f"https://example.invalid/blob/{'a'*40}/目录/{shared}.json"
-        evidence = f"[来源·模块甲/{shared}]({url})"
-        text = (f"模块甲/{shared}、模块乙/{shared}，`{shared}`。\n"
-                f"其他/{shared}、未知 {old}，{shared}-100\n"
-                f"{evidence}\n"
-                "| 历史旧号 | 旧用例 ID | 现编号 |\n| --- | --- | --- |\n"
-                f"| {shared} | {shared} | 模块乙/{shared} |\n"
-                f"旧编号：{shared}\n")
-        unresolved, kept = [], []
-        got = replace_ids(text, mapping, "模块甲", unresolved, kept)
-        self.assertIn("模块甲/TC-AAA-0001、模块乙/TC-BBB-0004，`TC-AAA-0001`。", got)
-        self.assertIn(f"| {shared} | {shared} | 模块乙/TC-BBB-0004 |", got)
-        self.assertIn(evidence, got)
-        self.assertIn(f"旧编号：{shared}", got)
-        self.assertEqual([i["reference"] for i in unresolved], [shared, old, shared+"-100"])
-        self.assertTrue(kept)
-
-    def test_S11_relative_links_and_cell_boundaries(self):
-        shared = "TC-FP001-001"
-        fp = "FP-10_选择、显示与保存"
-        (self.module / "cases/FP-10_查看").rename(self.module / "cases" / fp)
-        link = f"[{shared}](./cases/{fp}/{shared}.json)"
-        cross = f"[{shared}](../收藏管理/cases/FP-10_查看/{shared}.json)"
-        fixed = f"[来源·{shared}](https://example.invalid/blob/{self.sha}/{shared}.json)"
-        missing = f"[{shared}](./cases/错误/{shared}.json)"
-        summary = (f"| 早期编号 | 依据 | 验收标准 | 当前用例 |\n| --- | --- | --- | --- |\n"
-                   f"| {shared} | {fixed} | 快照与来源 | {shared} |\n\n"
-                   f"「文件管理/{shared}、收藏管理/{shared}」\n{link} {cross} {missing}\n")
-        (self.module / "总结.md").write_text(summary, encoding="utf-8")
-        git(self.root, "add", ".")
-        git(self.root, "commit", "-qm", "补充相对路径与历史依据")
-        report = convert(self.root, self.project, self.codes, git(self.root, "rev-parse", "main"), self.out)
-        target = self.new_project / "文件管理"
-        got = (target / "总结.md").read_text(encoding="utf-8")
-        self.assertIn(f"| {shared} | {fixed} | 快照与来源 | TC-FILE-0003 |", got)
-        self.assertIn("「文件管理/TC-FILE-0003、收藏管理/TC-FAV-0001」", got)
-        for original, new in ((link,"TC-FILE-0003"), (cross,"TC-FAV-0001")):
-            changed = original.replace(shared, new)
-            self.assertIn(changed, got)
-            self.assertTrue((target / changed.split("](")[1][:-1]).is_file())
-        self.assertIn(missing, got)
-        self.assertEqual({e["qualifier"] for e in report["unresolved"] if e["module"] == "文件管理"}, {f"./cases/错误/{shared}.json"})
-
-    def test_S15_real_fields_and_repeat(self):
-        shared = "TC-FP001-001"
-        summary = self.module / "总结.md"
-        summary.write_text(f"文件管理/{shared}、收藏管理/{shared}。\n原编号：{shared}\n", encoding="utf-8")
-        git(self.root, "add", ".")
-        git(self.root, "commit", "-qm", "增加合成跨模块引用")
-        sha = git(self.root, "rev-parse", "refs/heads/main")
-        before = snapshot(self.project)
-        cmd = [GEN / "renumber_cases.py", "--root", self.root, "--project", self.project,
-               "--codes", self.base / "codes.json", "--input-branch", "main", "--source-commit", sha]
-        preview = json.loads(run(*cmd))
-        self.assertFalse(self.out.exists())
-        dests = (self.out, self.folder / "repeat")
-        for dest in dests:
-            result = json.loads(run(*cmd, "--output", dest))
-            self.assertEqual(result, preview)
-            self.assertEqual(result, json_file(dest / "report.json"))
-            self.assertEqual(result["total"], 5)
-            self.assertFalse((dest / "tree/case-id-map.json").exists())
-        def contents(path):
-            return {n:b for n,(b,_) in snapshot(path).items()}
-        self.assertEqual(contents(dests[0]), contents(dests[1]))
-        self.assertEqual(before, snapshot(self.project))
-        self.assertEqual(git(self.root, "status", "--short"), "")
-        mapping = json_file(self.out / "case-id-map.json")
-        self.assertEqual(str(validate_map(mapping)), "4-test_cases/示例项目")
-        self.assertEqual((mapping["source_commit"], mapping["input_branch"]), (sha, "main"))
-        self.assertEqual((self.new_project / "文件管理/总结.md").read_text(),
-                         f"文件管理/TC-FILE-0003、收藏管理/TC-FAV-0001。\n原编号：{shared}\n")
-        for group in mapping["modules"]:
-            name = group["module"]
-            source = self.project / name
-            target = self.new_project / name
-            old = json_file(source / "module.json")
-            self.assertEqual(json_file(target / "module.json"), dict(old, module_code=self.codes[name],
-                                                                    last_case_no=len(group["entries"])))
-            for material in ("已有依据.md", "图片.bin"):
-                self.assertEqual((source / material).read_bytes(), (target / material).read_bytes())
-            for e in group["entries"]:
-                old = json_file(self.root / e["old_path"])
-                new = json_file(self.out / "tree" / e["new_path"])
-                self.assertEqual(old.pop("case_id"), e["old_id"])
-                self.assertEqual(new.pop("case_id"), e["new_id"])
-                self.assertEqual(old, new)
-                raw = json.dumps(old, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-                self.assertEqual(hashlib.sha256(raw.encode()).hexdigest(), e["content_sha256"])
-        files = next(g for g in mapping["modules"] if g["module"] == "文件管理")
-        self.assertEqual([e["old_id"] for e in files["entries"]], ["TC-OLD-2","TC-OLD-10",shared,"TC-OLD-1"])
-
-    def test_S15_fail_closed(self):
-        convert(*self.args, self.out)
-        with self.assertRaisesRegex(ValueError, "覆盖"):
-            convert(*self.args, self.out)
-        with self.assertRaisesRegex(ValueError, "源根目录"):
-            convert(*self.args, self.root / "other")
-        with self.assertRaisesRegex(ValueError, "编码"):
-            convert(self.root, self.project, {k:"AAA" for k in self.codes}, self.sha)
-        with self.assertRaisesRegex(ValueError, "main"):
-            convert(self.root, self.project, self.codes, "0"*40)
-        mapping = json_file(self.out / "case-id-map.json")
-        for field, value in (("old_path","../x.json"), ("new_path","/tmp/b.json"), ("new_id","TC-AAA-0002"),
-                             ("old_id","OTHER"), ("content_sha256","f"*63)):
-            doc = copy.deepcopy(mapping)
-            doc["modules"][0]["entries"][0][field] = value
-            with self.assertRaises(ValueError):
-                validate_map(doc)
-        for field, value in (("schema_version","other"),("input_branch","other"),("source_commit","bad")):
-            with self.assertRaises(ValueError):
-                validate_map(dict(mapping, **{field:value}))
-        group = next(g for g in mapping["modules"] if g["module"] == "文件管理")
-        src, dst = read_input(self.module), read_input(self.new_project / "文件管理")
-        base = self.module.relative_to(self.root)
-        with self.assertRaises(ValueError):
-            verify_group(base, dict(group, entries=group["entries"][1:]), src, dst)
-        dst.cases[0]["extension"]["sequence"].reverse()
-        with self.assertRaisesRegex(ValueError, "内容变化"):
-            verify_group(base, group, src, dst)
-        (self.module / "已有依据.md").write_text("不同材料")
-        with self.assertRaisesRegex(ValueError, "不一致"):
-            convert(*self.args)
-
-    def test_S14_explicit_git_proof_and_feedback_isolation(self):
-        convert(*self.args, self.out)
-        shutil.rmtree(self.project)
-        shutil.copytree(self.new_project, self.project)
-        git(self.root, "add", ".")
-        git(self.root, "commit", "-qm", "验证隔离换号反馈")
-        main = git(self.root, "rev-parse", "main")
-        review = json_file(self.base / "review.json")
-        original = review["comments"][0]
-        entry = review["cases_path"]
-        mapping = self.out / "case-id-map.json"
-        cmd = [GEN / "read_review_feedback.py", "--repo", self.root, "--input-ref", "main",
-               "--cases-path", entry, "--id-map", mapping, "--json"]
-        local = cmd + ["--feedback-file", self.base / "review.json"]
-        before = snapshot(self.project)
-        result = json.loads(run(*local, "--case-id", "TC-FILE-0003"))
-        group, = result["groups"]
-        self.assertEqual(group["case_id"], "TC-FILE-0003")
-        self.assertEqual(group["review"]["status"], "approved")
-        thread, = group["comments"]
-        self.assertEqual(thread["case_id"], "TC-FILE-0003")
-        self.assertNotIn(original["case_id"], json.dumps(result))
-        for obj in (thread, group["review"]):
-            self.assertFalse({"original_case_id", "original_path", "new_path", "old_id"} & obj.keys())
-        self.assertEqual(json.loads(run(*local, "--case-id", original["case_id"]))["groups"], [])
-        self.assertIn("换号版本一致", thread["verification"])
-        for k in set(original) - {"case_id"}:
-            self.assertEqual(thread[k], original[k])
-        self.assertEqual(result["warnings"], [])
-        self.assertEqual(snapshot(self.project), before)
-        self.assertEqual(json.loads(run(*local, "--case-id", "TC-FAV-0001"))["groups"], [])
-        self.assertNotEqual(review["candidate_commit_sha"], self.sha)
-        self.assertEqual(json_file(self.base / "review.json"), review)
-        # A fresh export carries the new number but the old target and the original quote.
-        updated = copy.deepcopy(review)
-        updated.update(candidate_commit_sha=main, case_reviews=[dict(case_id="TC-FILE-0003", status="pending")])
-        updated["comments"][0].update(case_id="TC-FILE-0003", field="case_id", quote=original["case_id"])
-        feedback = self.project / "文件管理/review.json"
-        save(feedback, updated)
-        git(self.root, "add", ".")
-        git(self.root, "commit", "-qm", "封存合成反馈")
-        git(self.root, "branch", "feedback-example")
-        rows = json.loads(run(*cmd, "--feedback-branch", "feedback-example"))["groups"]
-        self.assertEqual(rows[0]["review"]["status"], "pending")
-        self.assertIn("换号版本一致", rows[0]["comments"][0]["verification"])
-        for wrong in (dict(module="收藏管理"), dict(input_branch="other"), dict(input_branch=None),
-                      dict(cases_path=entry.replace("文件管理","收藏管理")), dict(project="其他"),
-                      dict(candidate_commit_sha="0"*40), dict(candidate_commit_sha=main),
-                      dict(comments=[dict(original, case_id="TC-UNKNOWN-9")]),
-                      dict(comments=[dict(original, target_commit_sha="")])):
-            path = write(self.base / "wrong.json", dict(review, **wrong))
-            run(*cmd, "--feedback-file", path, success=False)
-        run(*local, "--input-ref", "HEAD", success=False)
-        run(*local, "--cases-path", entry.replace("文件管理","收藏管理"), success=False)
-        run(*local, "--fetch", success=False)
-        run(*local, "--cases", self.module, success=False)
-        forged = json_file(mapping)
-        target = next(g for g in forged["modules"] if g["module"] == "文件管理")
-        target["entries"][0]["content_sha256"] = "a"*64
-        run(*local, "--id-map", write(self.base / "forged.json", forged), success=False)
-        json_path = next(self.module.rglob("TC-FILE-0003.json"))
-        row = json_file(json_path)
-        row["extension"]["sequence"].reverse()
-        save(json_path, row)
-        git(self.root, "add", ".")
-        git(self.root, "commit", "-qm", "模拟扩展变化")
-        self.assertIn("内容变化", run(*local, success=False))
 
 
 def draft(index, fp="FP-001"):
@@ -249,20 +32,18 @@ class NumberTests(unittest.TestCase):
     def apply(self, rows=(), **opts):
         return generate(self.root, "示例", "记录", rows, **opts)
 
-    def test_S01_S02_module_grammar_and_legacy(self):
-        old = sample()
-        save(self.entry, dict(schema_version="4.0"))
-        p = self.folder / "cases/FP-001/TC-FP001-001.json"
-        save(p, old)
-        self.apply([draft(2)])
-        self.assertIsNone(read_input(p).module_code)
-        self.assertNotIn("module_code", json_file(self.entry))
-        with self.assertRaisesRegex(ValueError, "显式迁移"):
-            self.apply(module_code="REC")
+    def test_S01_S02_module_grammar_and_missing_numbers(self):
+        write(self.entry, dict(schema_version="4.0"))
+        p = write(self.folder / "cases/FP-001/TC-REC-0001.json", sample())
+        before = snapshot(self.root)
+        for opts in ({}, {"module_code":"REC"}):
+            with self.assertRaisesRegex(ValueError, "module_code"):
+                self.apply([draft(2)], **opts)
+        self.assertEqual(snapshot(self.root), before)
         for bad in (dict(module_code="REC"), dict(last_case_no=2), dict(metadata={"module_code":"REC"}),
                     *(dict(module_code="REC", last_case_no=n) for n in (True,-1,1.0,"1",None)),
                     *(dict(module_code=c, last_case_no=1) for c in ("AA","AB1","abc","ABCDEFGHI"," 模块","A_B",None))):
-            save(self.entry, dict(schema_version="4.0", **bad))
+            write(self.entry, dict(schema_version="4.0", **bad))
             for path in (self.entry,p):
                 with self.assertRaises(ValueError, msg=bad):
                     read_input(path)
@@ -303,16 +84,16 @@ class NumberTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.apply([dict(draft(4), case_id=f"TC-REC-{n:04}")])
         self.assertIn("TC-REC-0004", self.apply([draft(4)])["ids"])
-        save(self.entry, dict(json_file(self.entry), last_case_no=9999))
+        write(self.entry, dict(json_file(self.entry), last_case_no=9999))
         previous = shutil.copytree(self.project, self.tmp / "old" / "示例")
-        save(self.entry, dict(json_file(self.entry), last_case_no=4))
+        write(self.entry, dict(json_file(self.entry), last_case_no=4))
         from check_case_update import compare
         self.assertIn("回退", str(compare(previous / "记录", self.folder)["errors"]))
         self.assertEqual(self.apply([draft(5)], history=[previous / "记录"])["last_case_no"], 10000)
         self.assertTrue((self.folder / "cases/FP-001/TC-REC-10000.json").is_file())
         self.assertFalse(compare(previous / "记录", self.folder)["errors"])
         self.apply(delete=["TC-REC-10000"])
-        save(self.entry, dict(json_file(self.entry), last_case_no=4))
+        write(self.entry, dict(json_file(self.entry), last_case_no=4))
         with self.assertRaisesRegex(ValueError, "已删除"):
             read_input(self.folder)
 
@@ -320,10 +101,10 @@ class NumberTests(unittest.TestCase):
         self.apply([draft(1), draft(2)], module_code="REC")
         path = self.folder / "cases/FP-001/TC-REC-0001.json"
         doc = dict(json_file(self.entry), external={"count":2})
-        save(self.entry, doc)
+        write(self.entry, doc)
         row = dict(json_file(path), extra={"data":[1,2]})
         row["steps"][1]["assertion"] = {"label":"原值"}
-        save(path, row)
+        write(path, row)
         changed = dict(draft(1), case_id=row["case_id"], priority="P2")
         self.apply([changed])
         expected = dict(row, priority="P2")
@@ -367,14 +148,14 @@ class NumberTests(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=cid):
                     read_input(obj)
             wrong.unlink()
-        save(path, dict(good, functional_point_id="FP-8"))
+        write(path, dict(good, functional_point_id="FP-8"))
         with self.assertRaisesRegex(ValueError, "目录"):
             read_input(path)
-        save(path, dict(good, case_id="TC-REC-0002"))
+        write(path, dict(good, case_id="TC-REC-0002"))
         with self.assertRaisesRegex(ValueError, "文件名"):
             read_input(path)
-        save(path, good)
-        save(self.folder / "cases/FP-8/TC-REC-0001.json", dict(good, functional_point_id="FP-8"))
+        write(path, good)
+        write(self.folder / "cases/FP-8/TC-REC-0001.json", dict(good, functional_point_id="FP-8"))
         with self.assertRaisesRegex(ValueError, "重复"):
             read_input(self.entry)
         for alt in ("ALPHA","e\u0301"):
@@ -412,7 +193,7 @@ class NumberTests(unittest.TestCase):
     def test_S12_S13_three_readers_and_xlsx(self):
         from test_manual_v4 import V4Test
         self.apply([draft(1,"FP-10"),draft(2,"FP-2")], module_code="REC")
-        save(self.entry, dict(json_file(self.entry), last_case_no=9998))
+        write(self.entry, dict(json_file(self.entry), last_case_no=9998))
         self.apply([draft(3,"FP-2"), draft(4,"FP-2")])
         expected = ["TC-REC-0002", "TC-REC-9999", "TC-REC-10000", "TC-REC-0001"]
         before = snapshot(self.project)
@@ -461,7 +242,7 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(plan["ids"], [current])
         self.assertEqual(re.findall(r"acmCheck\('(E\d+)'", dart), ["E01", "E02"])
         old = "TC-FP001-001"
-        self.assertIn("acm-case-" + old, guide)
+        self.assertNotIn("acm-case-" + old, guide)
         ids = [old, current, "TC-RCP-10000"]
         cases = [dict(case_id=cid, title="合成场景", module="回执") for cid in ids]
         attempts = [dict(case_id=cid, status="passed", started=True, platform="desktop",
@@ -496,7 +277,7 @@ class NumberTests(unittest.TestCase):
                          {k:v for k,(v,_) in before.items()})
         self.assertEqual(self.apply([draft(3)], registry=reg)["last_case_no"], 121)
         self.assertFalse(self.apply([draft(3)], registry=reg)["write"])
-        from case_scope import discover
+        from check_project import discover
         result = discover(self.root, project="示例", module="记录")
         self.assertFalse(result["errors"])
         self.assertEqual(result["modules"][0]["module_code"], "REC")

@@ -154,7 +154,7 @@ class FlatV4Tests(unittest.TestCase):
         self.assertEqual(self.put([draft(3)])["last_case_no"], 3)
 
     def test_current_feedback_from_local_and_git(self):
-        from serial_example import git
+        from test_manual_v4 import git
         self.put([draft(1)])
         git(self.root, "init", "-q", "-b", "main")
         git(self.root, "add", ".")
@@ -188,62 +188,6 @@ class FlatV4Tests(unittest.TestCase):
             self.assertEqual(json.loads(run(*args, "--case-id", old, "--json"))["groups"], [])
         self.assertEqual(group["comments"][0]["verification"], "引用与版本一致")
         self.assertEqual(json.loads(file.read_text()), feedback)
-
-    def test_offline_renumber_direct_and_mixed_leaves(self):
-        from serial_example import git
-        from case_id_map import validate_map
-        from renumber_cases import convert
-        git(self.root, "init", "-q", "-b", "main")
-        codes = {"冒烟":"SMK", "混合":"MIX"}
-        for name in codes:
-            folder = self.module.parent / name
-            write(folder / "module.json", {"schema_version":"4.0"})
-            for n in (10,2):
-                cid = f"TC-OLD-{n}"
-                write(folder / "cases" / (cid + ".json"), dict(draft(n), case_id=cid, custom={"n":n}))
-            if name == "混合":
-                write(folder / "cases/FP-4_分类/TC-OLD-20.json", dict(draft(20, "FP-4"), case_id="TC-OLD-20"))
-        git(self.root, "add", ".")
-        git(self.root, "commit", "-qm", "冻结无分类和混合用例")
-        out = self.tmp / "bundle"
-        before = snapshot(self.module.parent)
-        report = convert(self.root, self.module.parent, codes, git(self.root, "rev-parse", "main"), out)
-        self.assertEqual(report["total"], 5)
-        mapping = json.loads((out / "case-id-map.json").read_text())
-        self.assertEqual(str(validate_map(mapping)), "示例项目")
-        for group in mapping["modules"]:
-            flat = group["module"] == "冒烟"
-            self.assertEqual([e["old_id"] for e in group["entries"]],
-                             ([] if flat else ["TC-OLD-20"]) + ["TC-OLD-2", "TC-OLD-10"])
-            for pair in group["entries"]:
-                prior = json.loads((self.root / pair["old_path"]).read_text())
-                dest = out / "tree" / pair["new_path"]
-                self.assertEqual(json.loads(dest.read_text()), dict(prior, case_id=pair["new_id"]))
-                self.assertEqual(dest.parent.name == "cases", "functional_point_id" not in prior)
-                self.assertNotIn("old_id", json.loads(dest.read_text()))
-        self.assertEqual(snapshot(self.module.parent), before)
-        run(GEN/"check_project.py", "--project", out/"tree/示例项目")
-
-    def test_v3_unclassified_requires_explicit_conversion(self):
-        from test_contract_and_export import fixture
-        doc = fixture()
-        original = doc["cases"][0]
-        del original["functional_point_id"]
-        source = write(self.module / "输入.json", doc)
-        script = [GEN / "migrate_cases.py", source, "--root", self.root, "--module-code", "SMK"]
-        run(*script, success=False)
-        pre = self.tmp / "preview.json"
-        output = self.tmp / "out"
-        run(*script, "--allow-unclassified", "--report", pre)
-        run(*script, "--allow-unclassified", "--precheck", pre, "--output", output)
-        leaf = output / self.first.relative_to(self.root)
-        row = json.loads(leaf.read_text())
-        self.assertEqual(row["case_id"], self.first.stem)
-        self.assertFalse({"functional_point_id", "functional_point_name", "old_id", "original_case_id"} & row.keys())
-        self.assertEqual(json.loads(source.read_text()), doc)
-        for invalid in (dict(functional_point_id=""), dict(functional_point_id=None), dict(functional_point_name="存在")):
-            write(source, dict(doc, cases=[dict(original, **invalid)]))
-            run(*script, "--allow-unclassified", success=False)
 
     def test_remove_all_points_from_nineteen_cases(self):
         self.put([draft(i, "FP-001") for i in range(1,20)], "--point", "FP-001=入口")

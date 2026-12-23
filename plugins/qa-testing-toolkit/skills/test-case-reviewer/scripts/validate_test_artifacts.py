@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only V4 case/module checks and legacy validation via the shared contract."""
+"""Read-only V4 case/module checks via the shared contract."""
 import sys
 from pathlib import Path
 

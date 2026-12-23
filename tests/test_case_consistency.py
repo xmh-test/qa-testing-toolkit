@@ -8,11 +8,11 @@ import sys
 import tempfile
 import unittest
 
-from test_manual_v4 import CONTRACT, EXPORT, GEN, REVIEW, fixture, snapshot, write
+from test_manual_v4 import CONTRACT, EXPORT, GEN, REVIEW, snapshot, write
 from case_consistency import check_design
 from check_case_update import compare
 from generate_cases import generate
-from test_case_contract import ValidationError, read_input
+from case_v4 import ValidationError, read_v4 as read_input
 
 
 def draft(*steps, number=1, **overrides):
@@ -268,16 +268,3 @@ class EntryPointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError, "重复"):
             self.create([dict(mobile, steps=desktop["steps"])])
         self.assertEqual(snapshot(self.module), original)
-
-    def test_v3_numbered_text_is_reviewed_and_compared_without_migration(self):
-        doc = fixture()
-        before = write(self.root / "old.json", doc)
-        doc["cases"][0]["expected"] = "1. 已输入\n2. 文件存在时覆盖，不存在时新建"
-        after = write(self.root / "new.json", doc)
-        original = snapshot(self.root)
-        result = compare(before, after, allow_field=["expected"])
-        review = json.loads(cli(REVIEW, after, "--json", code=1).stdout)
-        self.assertEqual(result["errors"], review["errors"])
-        self.assertIn("TC-FP001-001 步骤 2 预期", str(result["errors"]))
-        self.assertFalse(compare(after, before)["errors"])
-        self.assertEqual(snapshot(self.root), original)

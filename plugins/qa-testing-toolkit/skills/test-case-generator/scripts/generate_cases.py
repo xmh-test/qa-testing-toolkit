@@ -6,18 +6,16 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from case_v4 import (FIELDS, FP, HISTORICAL_IDS, POINT_NAMES, entry_metadata, is_v3, json_file, key, legacy_entries,
-                     materials, read_v4, safe_name, validate_case)
+from case_v4 import (FIELDS, FP, POINT_NAMES, check_entries, content_path, entry_metadata, json_file,
+                     key, materials, no_duplicate_keys, read_v4, reference_candidates, require,
+                     safe_name, validate_case)
 from case_numbers import case_id, serial
 from case_consistency import check_design
 from check_project import Allocation, compare_history, options, registry_state, snapshot, validate_unique
-from check_case_links import content_path, reference_candidates
-from test_case_contract import no_duplicate_keys, require
 from v4_summary import relocate_links, render, retired
 
 
@@ -38,30 +36,6 @@ def atomic(path, data):
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
-
-
-def historical_ids(paths):
-    ids = set()
-    for path in paths:
-        path = Path(path)
-        source = json_file(path) if path.is_file() else {}
-        if is_v3(source):
-            ids.update(item["case_id"] for item in source["cases"])
-        else:
-            old = read_v4(path)
-            ids.update(old.paths)
-            if old.linked.get("summary"):
-                ids.update(retired(old.linked["summary"].read_text(encoding="utf-8")))
-    for cid in ids:
-        safe_name(cid, "历史 case_id")
-    return ids
-
-
-def next_id(fp, used):
-    stem = "TC-" + fp.replace("-", "") + "-"
-    nums = [int(i[len(stem):]) for i in used
-            if i.casefold().startswith(stem.casefold()) and i[len(stem):].isdecimal()]
-    return f"{stem}{max(nums, default=0) + 1:03}"
 
 
 def draft_key(row):
@@ -113,11 +87,10 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     folder = content_path(root, name.as_posix())
     entry = folder / "module.json"
     require(not folder.exists() or folder.is_dir(), f"{folder} 需要模块目录")
-    if folder.exists():
-        require(not list(legacy_entries(folder)), f"{folder} 已有 V3，必须显式迁移")
     require(not entry.is_symlink(), f"{entry} 不允许符号链接")
     current = read_v4(entry, root) if entry.exists() else None
     if not current and folder.exists():
+        check_entries(folder)
         require(not (folder / "cases").exists() and not (folder / "cases").is_symlink(),
                 f"{folder} 已有 cases 且无入口，请核对")
     doc = json_file(entry) if current else {"schema_version": "4.0"}
@@ -129,21 +102,20 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     if current:
         code = current.module_code
         require(module_code is None or module_code == code,
-                "已有模块不允许更换编码，旧 V4 须通过独立换号工具显式迁移")
+                "已有模块不允许更换编码")
     else:
         code = options(siblings, project, module, code=module_code, registry=registry, histories=previous)
         doc.update(module_code=code, last_case_no=0)
-    if code:
-        if not registry and not project_history:
-            warnings.append("未提供项目历史或登记，仅核对现存模块，须另行确认退役编码")
-        for path in history:
-            old = read_v4(path)
-            require(old.module_code == code and old.path.parent.parent.name == project and not old.single,
-                    f"{path} 历史模块编码或项目不符")
-            previous.append({module: Allocation.from_data(module, old)})
-        for state in (recorded, *previous):
-            if module in state and state[module].code == code:
-                doc["last_case_no"] = max(doc["last_case_no"], state[module].high)
+    if not registry and not project_history:
+        warnings.append("未提供项目历史或登记，仅核对现存模块，须另行确认退役编码")
+    for path in history:
+        old = read_v4(path)
+        require(old.module_code == code and old.path.parent.parent.name == project and not old.single,
+                f"{path} 历史模块编码或项目不符")
+        previous.append({module: Allocation.from_data(module, old)})
+    for state in (recorded, *previous):
+        if module in state and state[module].code == code:
+            doc["last_case_no"] = max(doc["last_case_no"], state[module].high)
     meta = doc.setdefault("metadata", {})
     artifacts = meta.setdefault("artifacts", {})
     if source is not None:
@@ -174,8 +146,6 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     rows = original.copy()
     directories = current.points.copy() if current else {}
     inactive = retired(old_text)
-    if not code:
-        inactive.update(historical_ids(history) - original.keys())
     require(not inactive.intersection(original), "已删除编号与当前用例冲突，请核对总结")
     for cid in delete:
         require(cid in rows, f"删除目标 {cid} 不存在或重复")
@@ -197,15 +167,9 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     used = {key(v): v for v in (*original, *inactive)}
     # Replay only an exact, unique match of all standard fields. Extensions live
     # on the source object and are checked independently before any write.
-    drafts, high, following = {}, {}, {}
+    drafts = {}
     for cid, row in rows.items():
         drafts.setdefault(draft_key(row), []).append(cid)
-    for cid in used.values():
-        match = re.fullmatch(r"TC-FP([0-9]+)-([0-9]+)", cid, re.I)
-        if match:
-            fp = "FP-" + match[1]
-            high[fp] = max(high.get(fp, 0), int(match[2]))
-    following.update(high)
     batch = {}
     for i, raw in enumerate(cases, 1):
         require(isinstance(raw, dict), f"输入第 {i} 条必须为对象")
@@ -220,33 +184,25 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
             if matches:
                 row["case_id"] = matches[0]
             else:
-                require(code or fp, "旧 V4 无分类新增须明确指定 case_id，或先显式换号")
-                row["case_id"] = (case_id(code, doc["last_case_no"] + 1) if code else
-                                  f"TC-{fp.replace('-', '')}-{following.get(fp, 0)+1:03}")
+                row["case_id"] = case_id(code, doc["last_case_no"] + 1)
                 drafts[signature] = [row["case_id"]]
         cid = safe_name(row["case_id"], f"输入第 {i} 条 case_id")
         require(key(cid) not in batch, f"{cid} 重号，输入第 {batch.get(key(cid))}、{i} 条")
         batch[key(cid)] = i
         require(cid not in inactive, f"{cid} 是已删除编号")
         require(cid in original or key(cid) not in used, f"{cid} 与 {used.get(key(cid))} 编号冲突")
-        number = fp and re.fullmatch("TC-" + fp.replace("-", "") + r"-(\d+)", cid, re.I)
-        if code and cid not in original:
+        if cid not in original:
             seq = serial(cid, code, module)
             require(seq == doc["last_case_no"] + 1,
                     f"{cid} 新增编号应为 {case_id(code, doc['last_case_no'] + 1)}，不可跳号或复用")
             doc["last_case_no"] = seq
-        elif number:
-            seq = int(number[1])
-            require(cid in original or seq > high.get(fp, 0), f"{cid} 新增编号须高于已有序列")
-            following[fp] = max(following.get(fp, 0), seq)
-        if cid in original:
+        else:
             require(move.get(cid, original[cid].get("functional_point_id")) == fp,
                     f"{cid} 不允许隐式改变功能点或指定冲突目标")
             keep_extensions(original[cid], row, cid)
             if cid in move and fp is None:
                 for name_field in POINT_NAMES:
                     row.pop(name_field, None)
-        require(not row.keys() & HISTORICAL_IDS, f"{cid} 用例只能保存当前编号，旧编号请保留在离线对照中")
         validate_case(row, f"输入第 {i} 条", new=cid not in original)
         rows[cid] = row
         used[key(cid)] = cid
@@ -257,7 +213,7 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     require(not problems, "用例设计校验失败\n" + "\n".join(problems))
     warnings.extend(notes)
 
-    candidate = {**siblings, module: Allocation(module, code, doc.get("last_case_no"), frozenset(rows))}
+    candidate = {**siblings, module: Allocation(module, code, doc["last_case_no"], frozenset(rows))}
     validate_unique(candidate, reserved)
     compare_history(recorded, candidate, registry=True)
     for state in previous:
@@ -311,8 +267,7 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
     plan = dict(count=len(rows), ids=list(rows), write=[str(p) for p in writes],
                 rename={str(a): str(b) for a, b in moves.items()}, delete=list(map(str, removed)),
                 warnings=[s for s in warnings if "artifacts.summary" not in s])
-    if code:
-        plan.update(module_code=code, last_case_no=doc["last_case_no"])
+    plan.update(module_code=code, last_case_no=doc["last_case_no"])
     if dry_run:
         return plan
 

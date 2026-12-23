@@ -6,21 +6,19 @@ import argparse
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import re
 import sys
 
 sys.dont_write_bytecode = True
 from case_numbers import numbering, serial, suggest, valid_code
-from case_v4 import json_file, key, read_v4, safe_name
-from check_case_links import content_path
-from test_case_contract import require
+from case_v4 import (PLATFORM_TAGS, ROOT_WRAPPER, check_entries, content_path, json_file,
+                     key, read_v4, require, safe_name)
 
 
 @dataclass(frozen=True)
 class Allocation:
     name: str
-    code: str | None
-    high: int | None
+    code: str
+    high: int
     ids: frozenset
 
     @classmethod
@@ -29,28 +27,84 @@ class Allocation:
 
 
 def boundary(project):
-    return (project.parent.parent if re.fullmatch(r"(?:[0-9]+-)?test_cases", project.parent.name)
+    return (project.parent.parent if ROOT_WRAPPER.fullmatch(project.parent.name)
             else project.parent)
+
+
+def project_modules(project, root, *, skip=None, module=None, errors=None):
+    """Validate the same inputs for scanning and project-wide numbering checks."""
+    content_path(root, project.relative_to(root).as_posix())
+    require(project.is_dir(), f"{project} 需要项目目录")
+    for child in sorted(project.iterdir()):
+        if child.name == skip or (module and child.name != module) or child.name.startswith("."):
+            continue
+        try:
+            require(not child.is_symlink(), f"{child} 禁止符号链接")
+            if not child.is_dir():
+                continue
+            entry = child / "module.json"
+            require(not entry.is_symlink(), f"{entry} 禁止符号链接")
+            if not entry.is_file():
+                require(not (child / "cases").exists(), f"{child} 缺少 module.json")
+                check_entries(child)
+                continue
+            data = read_v4(entry, root)
+        except (OSError, ValueError) as exc:
+            if errors is None:
+                raise
+            errors.append(dict(path=str(child), error=str(exc)))
+            continue
+        yield child.name, data
 
 
 def snapshot(project, root=None, *, skip=None):
     project = Path(project).absolute()
     root = Path(root).resolve(strict=True) if root else boundary(project)
-    content_path(root, project.relative_to(root).as_posix())
-    require(project.is_dir(), f"{project} 需要项目目录")
-    result = {}
-    for child in sorted(project.iterdir()):
-        require(not child.is_symlink(), f"{child} 禁止符号链接")
-        if child.name == skip or not child.is_dir():
+    return {name: Allocation.from_data(name, data)
+            for name, data in project_modules(project, root, skip=skip)}
+
+
+def project_folders(root):
+    for top in sorted(root.iterdir()):
+        if top.name.startswith(".") or top.is_symlink() or not top.is_dir():
             continue
-        entry = child / "module.json"
-        require(not entry.is_symlink(), f"{entry} 禁止符号链接")
-        if not entry.is_file():
-            require(not (child / "cases").is_dir(), f"{child} 缺少 module.json")
+        if ROOT_WRAPPER.fullmatch(top.name):
+            yield from sorted(top.iterdir())
+        else:
+            yield top
+
+
+def discover(root, project=None, module=None, platform=None):
+    """Inventory all matching modules. Never select a duplicate by traversal order."""
+    root = Path(root).resolve(strict=True)
+    require(root.is_dir(), "扫描根目录无效")
+    rows, errors, seen = {}, [], {}
+    for folder in project_folders(root):
+        if folder.name.startswith(".") or (project and folder.name != project):
             continue
-        data = read_v4(entry, root)
-        result[child.name] = Allocation.from_data(child.name, data)
-    return result
+        if folder.is_symlink() or not folder.is_dir() or (folder / ".git").exists():
+            continue
+        try:
+            for name, data in project_modules(folder, root, module=module, errors=errors):
+                identity = (key(folder.name), key(name))
+                entry = data.path.relative_to(root).as_posix()
+                if identity in seen:
+                    rows.pop(identity, None)
+                    errors.append(dict(path=entry, error=f"存在多个入口：{seen[identity]} 与 {entry}"))
+                    continue
+                seen[identity] = entry
+                platforms = data.platforms
+                if platform and platform not in platforms:
+                    continue
+                rows[identity] = dict(project=folder.name, module=name, version=data.version,
+                                      current=entry, platforms=platforms, count=len(data.cases),
+                                      module_code=data.module_code, last_case_no=data.last_case_no,
+                                      warnings=data.warnings, materials={
+                                          k: v.relative_to(root).as_posix() for k, v in data.linked.items()
+                                      })
+        except (ValueError, OSError) as exc:
+            errors.append(dict(path=str(folder), error=str(exc)))
+    return dict(ok=bool(rows) and not errors, modules=list(rows.values()), errors=errors)
 
 
 def registry_state(path, project):
@@ -82,21 +136,20 @@ def validate_unique(modules, reserved=()):
         alias = names.setdefault(key(name), name)
         if alias != name:
             errors.append(f"模块名规范化冲突 {alias} 与 {name}")
-        if slot.code:
-            if slot.code in reserved:
-                errors.append(f"{name} 占用退役保留码 {slot.code}")
-            owner = codes.setdefault(slot.code, name)
-            if owner != name:
-                errors.append(f"模块编码 {slot.code} 冲突 {owner} 与 {name}")
+        if slot.code in reserved:
+            errors.append(f"{name} 占用退役保留码 {slot.code}")
+        owner = codes.setdefault(slot.code, name)
+        if owner != name:
+            errors.append(f"模块编码 {slot.code} 冲突 {owner} 与 {name}")
         for cid in sorted(slot.ids):
             prior = ids.setdefault(key(cid), slot)
-            if prior.name != name and (prior.code or slot.code):
+            if prior.name != name:
                 errors.append(f"用例 ID {cid} 冲突 {prior.name} 与 {name}")
     require(not errors, "\n".join(errors))
     return codes
 
 
-def compare_history(old, current, renames=None, *, registry=False, allow_migration=False):
+def compare_history(old, current, renames=None, *, registry=False):
     """Disappearing codes remain occupied. A rename must be explicitly confirmed."""
     renames = renames or {}
     now = validate_unique(current)
@@ -104,9 +157,6 @@ def compare_history(old, current, renames=None, *, registry=False, allow_migrati
     for name, prior in old.items():
         dest = renames.get(name, name)
         item = current.get(dest)
-        if prior.code is None:
-            require(allow_migration or not item or not item.code, f"{name} 旧 V4 只能显式换号")
-            continue
         owner = now.get(prior.code)
         require(not owner or owner == dest, f"历史编码 {prior.code} 被复用 {name} 与 {owner}")
         if not item:
@@ -122,11 +172,9 @@ def check_parallel(base, main, candidate, renames):
     """The two descendants can each pass their local checks yet allocate the same numbers."""
     compare_history(base, main, renames)
     compare_history(base, candidate, renames)
-    prior = {item.code: item for item in base.values() if item.code}
-    upstream = {item.code: item for item in main.values() if item.code}
+    prior = {item.code: item for item in base.values()}
+    upstream = {item.code: item for item in main.values()}
     for item in candidate.values():
-        if not item.code:
-            continue
         ancestor, latest = prior.get(item.code), upstream.get(item.code)
         if item.name in main:
             require(main[item.name].code == item.code, f"{item.name} 两份快照的模块编码不一致")
@@ -142,7 +190,7 @@ def check_parallel(base, main, candidate, renames):
 
 
 def options(modules, project, name, *, code=None, registry=None, histories=()):
-    """Choose a code for a new module or an explicit migration, never for an existing legacy update."""
+    """Choose an unused code for a new module."""
     recorded, reserved = registry_state(registry, project)
     owners = validate_unique(modules, reserved)
     names = {key(k): k for k in modules}
@@ -150,8 +198,7 @@ def options(modules, project, name, *, code=None, registry=None, histories=()):
     for origin in (recorded, *histories):
         validate_unique(origin)
         for old in origin.values():
-            if old.code:
-                owners.setdefault(old.code, old.name)
+            owners.setdefault(old.code, old.name)
     chosen = valid_code(code, name) if code is not None else suggest(name, set(owners) | reserved)
     require(chosen not in reserved, f"{name} 不得使用退役保留码 {chosen}")
     require(chosen not in owners, f"模块编码 {chosen} 冲突 {owners.get(chosen)} 与 {name}")
@@ -193,14 +240,25 @@ def check(project, *, root=None, registry=None, history=(), base=None, main=None
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", required=True, type=Path, help="待验项目目录")
+    parser.add_argument("--scan", action="store_true", help="按项目、模块和平台扫描内容根目录")
+    parser.add_argument("--project", help="待验项目目录，扫描时为可选项目名")
+    parser.add_argument("--module", help="扫描时按模块名筛选")
+    parser.add_argument("--platform", choices=sorted(PLATFORM_TAGS))
     for name in ("root", "registry", "base", "main"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--history", action="append", type=Path, default=[])
     parser.add_argument("--rename", action="append", default=[], help="原模块名=新模块名")
     args = parser.parse_args()
     try:
-        result = dict(ok=True, **check(**vars(args)))
+        if args.scan:
+            if not args.root or any((args.registry, args.base, args.main, args.history, args.rename)):
+                parser.error("--scan 需要 --root，不能混用历史、登记、并行及改名校验")
+            result = discover(args.root, args.project, args.module, args.platform)
+        else:
+            if not args.project or args.module or args.platform:
+                parser.error("项目校验需要 --project，筛选模块或平台请使用 --scan")
+            result = dict(ok=True, **check(args.project, root=args.root, registry=args.registry,
+                                        history=args.history, base=args.base, main=args.main, rename=args.rename))
     except (ValueError, OSError, TypeError) as exc:
         result = dict(ok=False, error=str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))

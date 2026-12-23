@@ -1,7 +1,7 @@
-"""Read-only design checks on already validated V3/V4 cases.
+"""Read-only design checks on validated V4 cases.
 
 Keep these checks outside the storage readers: historical cases must remain
-readable for feedback, migration, export and unrelated incremental edits.
+readable for feedback, export and unrelated incremental edits.
 """
 from __future__ import annotations
 
@@ -22,19 +22,9 @@ class Design:
 
     @classmethod
     def from_row(cls, row):
-        def numbered(name):
-            return tuple(re.sub(r"^\d+\.\s+", "", line.strip()) for line in row[name].splitlines())
-
-        if isinstance(row["steps"], str):
-            pre = numbered("precondition")
-            steps = tuple(zip(numbered("steps"), numbered("expected")))
-            platforms = set(row["tags"]) - {"destructive"}
-        else:
-            pre = tuple(row["precondition"])
-            steps = tuple((s["action"], s["expected"]) for s in row["steps"])
-            platforms = row["platforms"]
-        return cls(row["case_id"], row["title"], frozenset(platforms), pre, steps,
-                   row.get("functional_point_id"))
+        steps = tuple((step["action"], step["expected"]) for step in row["steps"])
+        return cls(row["case_id"], row["title"], frozenset(row["platforms"]),
+                   tuple(row["precondition"]), steps, row.get("functional_point_id"))
 
 
 # A client label must introduce an instruction. A phone number, a sample

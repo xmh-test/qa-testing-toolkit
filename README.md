@@ -17,9 +17,9 @@
 
 ## 维护测试资产
 
-新建模块默认使用 [V4 目录与字段](plugins/qa-testing-toolkit/skills/test-case-generator/references/test_case_schema_v4.md)。模块以 `module.json` 为入口，有分类的明细保存在 `cases/功能点编号_名称/用例ID.json`，无分类的明细保存在 `cases/用例ID.json`，同一模块支持两种布局。新建时维护一份 Markdown 总结，可直接引用已有需求。V3 继续按原格式读取，只有显式调用[迁移工具](plugins/qa-testing-toolkit/skills/test-case-generator/references/migration.md)才在临时目录转换。可使用[联合验收样本](tests/fixtures/manual-v4/README.md)复核两种格式。
+手工用例只支持带模块编码和流水号的 [V4 目录与字段](plugins/qa-testing-toolkit/skills/test-case-generator/references/test_case_schema_v4.md)。模块以 `module.json` 为入口，有分类的明细保存在 `cases/功能点编号_名称/用例ID.json`，无分类的明细保存在 `cases/用例ID.json`，同一模块支持两种布局。新建时维护一份 Markdown 总结，可直接引用已有需求。汇总文件、缺少编码或流水高位的入口会报错，原文件保持不变。
 
-新模块用 `module_code` 和 `last_case_no` 维护全模块流水，如 `TC-REC-0001`。删除不回收，移动功能点不换号。旧 V4 沿用已有编号。查看[项目校验、合成样本与显式换号](plugins/qa-testing-toolkit/skills/test-case-generator/references/module-numbers.md)了解历史占号、并行冲突和独立对照文件。
+用 `module_code` 和 `last_case_no` 维护全模块流水，如 `TC-REC-0001`。删除后不回收编号，移动功能点时保留编号。查看[模块编号与项目校验](plugins/qa-testing-toolkit/skills/test-case-generator/references/module-numbers.md)了解历史占号和并行冲突。
 
 按需使用[目录与入口识别](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)、[局部更新检查](plugins/qa-testing-toolkit/skills/test-case-generator/references/incremental-update.md)和[只读评审反馈](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。仅明确要求时读取评论。
 
@@ -60,11 +60,11 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 ### 0.12.0 · 模块流水编号与无分类用例
 
-新建 V4 用例采用模块编码与流水号，移动功能点时保留编号。无分类用例可直接放在 `cases/` 下。评审与导出支持混合目录，反馈使用当前编号。旧版用例继续可用，需要换号时请先按[编号与迁移说明](plugins/qa-testing-toolkit/skills/test-case-generator/references/module-numbers.md)预检，保留独立对照文件。
+新建 V4 用例采用模块编码与流水号，移动功能点时保留编号。无分类用例可直接放在 `cases/` 下。评审与导出支持混合目录，反馈使用当前编号。该版本还提供离线换号工具。
 
 ### 0.11.0 · 手工用例 V4、按条更新与 V3 迁移
 
-新建模块默认使用 V4，每条用例独立保存，按 ID 更新。评审支持检查单条或整个模块，修复可选字段和适用端排序导致的评论引用误报。Excel 可按需导出整个模块。已有 V3 可继续使用，需转换时先按[迁移说明](plugins/qa-testing-toolkit/skills/test-case-generator/references/migration.md)预检并核对临时副本。
+新建模块默认使用 V4，每条用例独立保存，按 ID 更新。评审支持检查单条或整个模块，修复可选字段和适用端排序导致的评论引用误报。Excel 可按需导出整个模块。该版本还支持 V3 读取和转换。
 
 ### 0.10.1 · 统一平台标签校验与版本发布规则
 
@@ -80,7 +80,7 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 新技能按六个维度提取：页面入口、用户目标、操作反馈、数据约束、状态分支、对象影响。按独立目标聚合功能，不将控件机械转成用例。规则标注已明确、部分明确或待确认，并保留节点/文件证据。
 
-根据明确功能意图设计操作、反馈及结果链路。已有功能的失败不误报、对象不串用、资源不误伤等通用质量目标可以形成异常用例；未知专有策略单列候选并确认。区分规则缺口与执行准备缺口：确定用例进入 JSON，环境尚未就绪时记录具体准备事项。未确认候选不混入 JSON 或 Excel，不计入确定覆盖；新建使用 V4，历史输入保留原格式。
+根据明确功能意图设计操作、反馈及结果链路。已有功能的失败不误报、对象不串用、资源不误伤等通用质量目标可以形成异常用例；未知专有策略单列候选并确认。区分规则缺口与执行准备缺口：确定用例进入 JSON，环境尚未就绪时记录具体准备事项。未确认候选不混入 JSON 或 Excel，不计入确定覆盖。新建和修订均使用带模块编号的 V4。
 
 默认交付 UI 测试依据；要求新建用例时继续生成 V4 JSON 与总结，Excel 按需导出。仅提取请求不自动生成全部产物，既有 PRD 流程不变。
 
@@ -90,13 +90,21 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 八个已启用的技能按用户任务选用，不强制跑完整链路。用例设计默认生成 JSON 明细和 Markdown 总结，内部自检不额外输出评审报告；Excel 按需导出。缺陷提交独立使用，不自动执行测试、验证问题或转换用例数据。
 
-同一模块默认维护一套当前用例产物，使用稳定文件名并沿用已确认的 JSON 和关联总结。接入平台时按项目和模块目录确定唯一入口，双入口或批次歧义先核对。另存、归档或分批按用户明确要求处理。
+同一模块默认维护一套当前用例产物，使用稳定文件名并沿用已确认的 JSON 和关联总结。接入平台时按项目和模块目录确定唯一入口，遇到其他用例入口时停止并核对。另存、归档或分批按用户明确要求处理。
 
-生成与更新默认在本地完成。接入 Agent Case Manager 或用户要求 Git 操作时，按需读取 [Git 与项目接入](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)。用户明确要求查看或处理评论时另读 [评审反馈处理](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。关联文件可使用 `test-case-generator/scripts/check_case_links.py <JSON> --root <内容根目录>` 检查。
+生成与更新默认在本地完成。接入 Agent Case Manager 或用户要求 Git 操作时，按需读取 [Git 与项目接入](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)。用户明确要求查看或处理评论时另读 [评审反馈处理](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。从 [用例生成技能目录](plugins/qa-testing-toolkit/skills/test-case-generator/SKILL.md) 按任务选择以下五个命令。另有四个内部模块，分别负责 V4 读取、编号规则、设计一致性和总结。
 
-V4 导出 19 列，分别显示适用端、破坏性、后端测试三态与业务标签。按步骤对齐动作和预期，清理动作单列。标准 V3 仍导出 14 列，历史所属目录缺失时留空。标题使用 `【功能分类】【场景摘要】核心操作，预期结果`，一条用例围绕一个独立验证目标。
+```sh
+python3 scripts/check_project.py --scan --root "$ROOT"
+python3 scripts/generate_cases.py --root "$ROOT" --project "$PROJECT" --module "$MODULE" --put "$DRAFT" --dry-run
+python3 scripts/test_case_contract.py "$ENTRY" --root "$ROOT" --links --json
+python3 scripts/check_case_update.py "$BEFORE_MODULE" "$AFTER_MODULE" --json
+python3 scripts/read_review_feedback.py --feedback-file "$FEEDBACK_JSON" --cases "$ENTRY" --status open
+```
 
-设计资产生成与导出不提供旧版专项场景/数据集设计、关联字段、覆盖过滤及专项 Excel 列；执行技能可按明确范围执行用户提供的专项用例，执行统计与范围筛选使用独立协议。保留旧版纯常规 V1/V2 的只读导出兼容；旧版混合资产明确报错、不静默删减。已有 V3 通过独立预检后才能转换。保留旧文件，V1 和 V2 需另行核对。
+V4 导出 19 列，分别显示适用端、破坏性、后端测试三态与业务标签。按步骤对齐动作和预期，清理动作单列。标题使用 `【功能分类】【场景摘要】核心操作，预期结果`，一条用例围绕一个独立验证目标。
+
+如需核对未升级的历史资产，请在隔离副本中使用支持该格式的历史发布版本。当前命令不提供格式转换、重编号或编号映射。自动化执行报告沿用各自的记录协议。
 
 生成器、评审器、导出器共享数据校验；结构通过不代表业务覆盖完整。技能应整体安装，不能单独复制依赖共享脚本的导出器。
 

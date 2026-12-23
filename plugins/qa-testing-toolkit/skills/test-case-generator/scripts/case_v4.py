@@ -3,16 +3,17 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from case_numbers import KEYS, numbering, serial
-from check_case_links import content_path, reference_candidates
-from test_case_contract import PLATFORM_TAGS, PRIORITIES, ValidationError, no_duplicate_keys, require
 
+PLATFORM_TAGS = frozenset({"web", "mobile", "desktop", "api"})
+PRIORITIES = ("P0", "P1", "P2", "P3")
 FIELDS = {"case_id", "functional_point_id", "title", "case_type", "priority", "precondition",
           "steps", "platforms", "destructive", "backend_required", "tags", "cleanup",
           "requirement_ids", "acceptance_criteria_ids"}
@@ -20,9 +21,52 @@ RESERVED = KEYS | {"schema_version", "program", "module", "functional_module", "
             "expected", "platform", "metadata", "cases"}
 HISTORICAL_IDS = {"old_id", "old_case_id", "original_case_id", "legacy_case_id"}
 POINT_NAMES = {"functional_point_name", "functional_point", "point_name"}
+ROOT_WRAPPER = re.compile(r"(?:[0-9]+-)?test_cases")
 FP = re.compile(r"FP-\d+")
 INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 DEVICE = re.compile(r"(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?")
+
+
+class ValidationError(ValueError):
+    pass
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValidationError(message)
+
+
+def no_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, f"JSON 存在重复字段：{key}")
+        result[key] = value
+    return result
+
+
+def content_path(root: Path, relative: str) -> Path:
+    """Reject filesystem indirection before reading any referenced content."""
+    parts = PurePosixPath(relative).parts
+    require(bool(parts) and not relative.startswith(("/", "-")), "文件路径无效")
+    require(not any(part == ".." or part.lower() == ".git" for part in parts),
+            f"文件引用越界或访问 .git：{relative}")
+    current = root
+    for part in parts:
+        current /= part
+        require(not current.is_symlink(), f"禁止符号链接：{relative}")
+        if current.is_dir():
+            require(not (current / ".git").exists(), f"禁止嵌套仓库或子模块：{relative}")
+    return current
+
+
+def reference_candidates(cases_path: str, reference: str) -> list[str]:
+    require(bool(reference.strip()) and ":" not in reference and "\\" not in reference
+            and not reference.startswith("/"), "文件引用必须为内容根目录内相对路径")
+    require(not any(part.lower() == ".git" for part in reference.split("/")), "禁止访问 .git")
+    local = posixpath.normpath(posixpath.join(str(PurePosixPath(cases_path).parent), reference))
+    if reference.startswith(("./", "../")):
+        return [local]
+    return list(dict.fromkeys([local, posixpath.normpath(reference)]))
 
 
 def key(value):
@@ -68,6 +112,8 @@ def validate_case(case, path, folder=None, *, new=False):
             require(folder.partition("_")[0] == fp, f"{label} 目录 {folder} 与 functional_point_id {fp} 冲突")
         else:
             require(fp is None, f"{label} cases 根目录下用例不得填写 functional_point_id")
+    aliases = HISTORICAL_IDS & case.keys()
+    require(not aliases, f"{label} 仅允许当前编号，请移除 {sorted(aliases)}")
     forbidden = RESERVED & case.keys()
     require(not forbidden, f"{label} V4 不允许字段 {sorted(forbidden)}")
     if new:
@@ -101,7 +147,7 @@ def validate_case(case, path, folder=None, *, new=False):
 
 def entry_metadata(doc, path):
     require(isinstance(doc, dict) and doc.get("schema_version") == "4.0",
-            f"{path} schema_version 应为 4.0")
+            f"{path} 只支持带模块编码的 V4 入口，schema_version 应为 4.0")
     meta = doc.get("metadata", {})
     require(isinstance(meta, dict), f"{path} metadata 应为对象")
     forbidden = {"platform", "platforms", "program", "module", "cases", "count", "generated_at",
@@ -137,6 +183,8 @@ def materials(root, path, meta, warnings):
             require(len(matches) <= 1, f"引用歧义，候选 {matches}")
             require(not any(p.exists() and not p.is_file() for p in candidates), "引用目标必须为普通文件")
             if matches:
+                if name == "summary":
+                    require("\x00" not in matches[0].read_text(encoding="utf-8"), "总结必须是 UTF-8 文本")
                 linked[name] = matches[0]
             else:
                 warnings.append(f"{label} 未找到 {ref}")
@@ -154,8 +202,10 @@ def canonical(case):
 
 @dataclass
 class CaseSet:
-    version: str
     path: Path
+    module_code: str
+    last_case_no: int
+    version = "4.0"
     cases: list = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
     paths: dict = field(default_factory=dict)
@@ -163,25 +213,23 @@ class CaseSet:
     warnings: list = field(default_factory=list)
     linked: dict = field(default_factory=dict)
     single: bool = False
-    module_code: str | None = None
-    last_case_no: int | None = None
 
     @classmethod
     def from_entry(cls, doc, path, *, single=None):
         meta = entry_metadata(doc, path)
-        return cls("4.0", single or path, metadata=meta, single=single is not None,
-                   module_code=doc.get("module_code"), last_case_no=doc.get("last_case_no"))
+        return cls(single or path, doc["module_code"], doc["last_case_no"],
+                   metadata=meta, single=single is not None)
+
+    @property
+    def platforms(self):
+        return sorted({p for c in self.cases for p in c["platforms"]})
 
     def report(self):
-        result = dict(version=self.version, count=len(self.cases), cases=self.cases,
-                      warnings=self.warnings, paths=self.paths)
-        if self.version == "4.0":
-            if self.module_code:
-                result.update(module_code=self.module_code, last_case_no=self.last_case_no)
-            result.update(cases=[canonical(c) for c in self.cases],
-                          platforms=sorted({p for c in self.cases for p in c["platforms"]}),
-                          priorities=dict(Counter(c["priority"] for c in self.cases)))
-        return result
+        return dict(version=self.version, count=len(self.cases), cases=[canonical(c) for c in self.cases],
+                    warnings=self.warnings, paths=self.paths, module_code=self.module_code,
+                    last_case_no=self.last_case_no,
+                    platforms=self.platforms,
+                    priorities=dict(Counter(c["priority"] for c in self.cases)))
 
 
 def id_order(value):
@@ -204,7 +252,7 @@ def collect(items, module, result):
     spellings = {}
     for rel, case in items:
         path = module / rel
-        require(not is_v3(case), f"{path} 与 V4 入口并存")
+        reject_aggregate(case, path)
         if isinstance(case, dict) and ("workflow_mode" in case and "comments" in case
                                       or "assertions" in case and "steps" not in case and "title" not in case):
             if not path.name.lower().startswith("tc-"):
@@ -229,10 +277,8 @@ def collect(items, module, result):
             require(other == actual, f"{path} 路径规范化冲突 {other} 与 {actual}")
         folder = parts[1] if len(parts) > 2 else ""
         validate_case(case, path, folder)
-        if result.module_code:
-            n = serial(case["case_id"], result.module_code, path)
-            require(n <= result.last_case_no,
-                    f"{path} 编号 {n} 大于 last_case_no {result.last_case_no}")
+        n = serial(case["case_id"], result.module_code, path)
+        require(n <= result.last_case_no, f"{path} 编号 {n} 大于 last_case_no {result.last_case_no}")
         fp, cid = case.get("functional_point_id"), case["case_id"]
         if fp is not None:
             old = result.points.setdefault(fp, folder)
@@ -260,21 +306,30 @@ def walk_files(folder, *, skip_cases=False):
                 yield base / name
 
 
-def legacy_entries(module):
-    """Ignore unrelated configs, feedback and case files."""
+def reject_aggregate(doc, path):
+    """Recognize conflicting inputs without interpreting or converting their contents."""
+    if isinstance(doc, list):
+        is_cases = any(isinstance(row, dict) and "steps" in row
+                       and ("title" in row or "case_id" in row) for row in doc)
+    else:
+        is_cases = isinstance(doc, dict) and "cases" in doc and (
+            "schema_version" in doc or "metadata" in doc)
+    require(not is_cases, f"{path} 不支持旧格式汇总用例，须使用新版编号 V4 的 module.json 与单条文件")
+
+
+def check_entries(module):
+    """Never initialize or silently select V4 alongside an old case collection."""
     for path in walk_files(module, skip_cases=True):
-        if path.name == "module.json" and path.parent == module:
+        if path == module / "module.json":
             continue
         try:
-            data = json_file(path)
+            doc = json_file(path)
         except ValidationError:
+            if path.name in {"cases.json", "module.json"}:
+                raise
             continue
-        if is_v3(data):
-            yield path
-
-
-def is_v3(doc):
-    return isinstance(doc, dict) and doc.get("schema_version") == "3.0" and isinstance(doc.get("cases"), list)
+        reject_aggregate(doc, path)
+        require(path.name != "module.json", f"{path} 不允许嵌套模块入口")
 
 
 def read_v4(path, root=None):
@@ -286,7 +341,7 @@ def read_v4(path, root=None):
         path.parent.parent.name == "cases" and (path.parent.parent.parent / "module.json").is_file())
     if single:
         cases_dir = next((p for p in path.parents if p.name == "cases"), None)
-        require(cases_dir is not None, f"{path} 缺少 cases 目录")
+        require(cases_dir is not None, f"{path} 仅支持新版编号 V4 模块、module.json 或 cases 下的单条用例")
         module = cases_dir.parent
     else:
         module = path.parent
@@ -295,18 +350,20 @@ def read_v4(path, root=None):
     content_path(boundary, path.relative_to(boundary).as_posix())
     entry = module / "module.json"
     content_path(boundary, entry.relative_to(boundary).as_posix())
+    if not entry.is_file():
+        check_entries(module)
+        raise ValidationError(f"{module} 缺少新版编号 V4 入口 module.json")
     result = CaseSet.from_entry(json_file(entry), entry, single=path if single else None)
     if single:
         data = json_file(path)
         validate_case(data, path)
         return collect([(path.relative_to(module), data)], module, result)
-    others = list(legacy_entries(module))
-    require(not others, f"{path} 与 V3 入口并存：{others}")
+    check_entries(module)
     result.linked = materials(boundary, path, result.metadata, result.warnings)
     folder = content_path(boundary, (module / "cases").relative_to(boundary).as_posix())
     require(folder.is_dir(), f"{folder} 缺少用例目录")
     collect(((p.relative_to(module), json_file(p)) for p in walk_files(folder)), module, result)
-    if result.module_code and result.linked.get("summary"):
+    if result.linked.get("summary"):
         from v4_summary import retired
         ids = retired(result.linked["summary"].read_text(encoding="utf-8"))
         require(not ids.intersection(result.paths), f"{module} 已删除编号被复用")
