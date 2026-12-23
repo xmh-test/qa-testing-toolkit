@@ -11,6 +11,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from case_v4 import FIELDS
+from case_consistency import check_design
 from test_case_contract import read_input, CASE_FIELDS, require, validate_summary
 
 
@@ -134,7 +135,9 @@ def compare_v4(left, right, allow_id, allow_field, history, summary):
         matches = originals[v4_identity(new[cid])] - {cid}
         if matches:
             errors.append(f"疑似重新编号 {', '.join(sorted(matches))} → {cid}")
-    warnings = left.warnings + right.warnings
+    problems, notes = check_design(new.values(), old)
+    errors.extend(problems)
+    warnings = left.warnings + right.warnings + notes
     path = summary or right.linked.get("summary")
     checked = False
     if path and (summary or section(path.read_text(encoding="utf-8"))):
@@ -206,6 +209,9 @@ def compare(before, after, *, allow_id=(), allow_field=(), history=(), summary=N
         warnings.append("未提供 --summary，关联总结统计和追溯尚未检查")
     if not history:
         warnings.append("仅按原文件核对编号，已从更早版本删除的编号需另提供 --history")
+    problems, design_notes = check_design(new.values(), old)
+    errors.extend(problems)
+    warnings.extend(design_notes)
     return dict(before=len(old), after=len(new), added=added, deleted=deleted, modified=fields,
                 unchanged=len(new)-len(added)-len(fields), priorities=dict(Counter(c["priority"] for c in new.values())),
                 metadata=sorted(k for k in meta.keys() | new_meta.keys() if meta.get(k) != new_meta.get(k)),

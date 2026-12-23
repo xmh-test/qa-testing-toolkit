@@ -266,7 +266,7 @@ def display_case(row):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="检查用例数据协议，不代替业务评审")
+    parser = argparse.ArgumentParser(description="检查用例数据协议、分端重复和预期分支，业务语义另行评审")
     parser.add_argument("cases", type=Path)
     parser.add_argument("--root", type=Path, help="解析材料路径的仓库根目录")
     parser.add_argument("--summary", type=Path, help="核对完整模块总结")
@@ -294,12 +294,24 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         print(f"校验失败：{exc}", file=sys.stderr)
         return 1
+    # Design checks belong to authoring and review, not the shared storage
+    # boundary used by migration, spreadsheet export and feedback readers.
+    errors = []
+    if version in ("3.0", "4.0"):
+        from case_consistency import check_design
+        errors, notes = check_design(cases)
+        warnings.extend(notes)
     if args.json:
-        print(json.dumps(data.report(), ensure_ascii=False, indent=2))
-        return 0
+        report = data.report()
+        if errors:
+            report["errors"] = errors
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return int(bool(errors))
     print(f"结构校验通过：V{version}，{len(cases)} 条，优先级 {dict(Counter(c['priority'] for c in cases))}")
     for warning in warnings:
         print(f"警告：{warning}")
+    for message in errors:
+        print(f"用例设计校验失败：{message}", file=sys.stderr)
     if args.details:
         for row in cases:
             display_case(row)
@@ -308,7 +320,7 @@ def main() -> int:
     if args.summary:
         print("默认总结模板与最终数量检查通过。")
     print("业务覆盖、规则来源、分类粒度与总结一致性仍需语义评审。")
-    return 0
+    return int(bool(errors))
 
 
 if __name__ == "__main__":

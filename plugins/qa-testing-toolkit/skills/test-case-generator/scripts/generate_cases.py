@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True
 from case_v4 import (FIELDS, FP, HISTORICAL_IDS, POINT_NAMES, entry_metadata, is_v3, json_file, key, legacy_entries,
                      materials, read_v4, safe_name, validate_case)
 from case_numbers import case_id, serial
+from case_consistency import check_design
 from check_project import Allocation, compare_history, options, registry_state, snapshot, validate_unique
 from check_case_links import content_path, reference_candidates
 from test_case_contract import no_duplicate_keys, require
@@ -252,6 +253,9 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
         if fp is not None:
             directories.setdefault(fp, fp)
     require(rows, "没有有效用例，不自动清空模块")
+    problems, notes = check_design(rows.values(), original)
+    require(not problems, "用例设计校验失败\n" + "\n".join(problems))
+    warnings.extend(notes)
 
     candidate = {**siblings, module: Allocation(module, code, doc.get("last_case_no"), frozenset(rows))}
     validate_unique(candidate, reserved)
