@@ -17,7 +17,9 @@ from case_v4 import FP, is_v3, json_file, materials, read_v4, safe_name, sorted_
 from check_case_links import content_path
 from legacy_v3 import preview
 from test_case_contract import require
-from v4_summary import check_summary, render
+from case_numbers import case_id
+from check_project import Allocation, options, snapshot, validate_unique
+from v4_summary import check_summary, render, replace_ids
 
 
 def digest(data):
@@ -73,7 +75,7 @@ def point_names(text):
                 yield fp, name
 
 
-def inspect(root, source, *, input_ref=None, names=None):
+def inspect(root, source, *, input_ref=None, names=None, module_code=None, registry=None):
     path, module = locate(root, source)
     rel = module.relative_to(root)
     src = path.relative_to(root).as_posix()
@@ -166,23 +168,34 @@ def inspect(root, source, *, input_ref=None, names=None):
                                   "references":dest_meta}
     by_id = {c["case_id"]:(i, c) for i, c in enumerate(doc["cases"])
              if isinstance(c, dict) and isinstance(c.get("case_id"), str)}
-    payload = {"schema_version":"4.0", "metadata":dest_meta}
+    siblings = snapshot(module.parent, root, skip=module.name)
+    code = options(siblings, module.parent.name, module.name, code=module_code, registry=registry)
+    if not registry:
+        warnings.append("未提供项目登记，须另行核对历史退役编码")
+    changes = {cid:case_id(code, i) for i, cid in enumerate(valid_ids, 1)}
+    report.update(module_code=code, last_case_no=len(rows), id_changes=changes,
+                  output_ids=list(changes.values()), unresolved=[])
+    validate_unique({**siblings, module.name:Allocation(module.name, code, len(rows), frozenset(changes.values()))})
+    payload = {"schema_version":"4.0", "metadata":dest_meta, "module_code":code, "last_case_no":len(rows)}
     require(rel / "module.json" not in targets, "需求文件与模块入口冲突")
     targets[rel / "module.json"] = encoded(payload)
+    rows = [row.copy() for row in rows]
     for row in rows:
-        cid = row["case_id"]
-        i, old = by_id[cid]
+        old_id = row["case_id"]
+        i, old = by_id[old_id]
+        cid = row["case_id"] = changes[old_id]
         dest = rel / "cases" / points[row["functional_point_id"]] / (cid + ".json")
         require(dest not in targets, f"{dest} 用例和材料路径冲突")
         targets[dest] = encoded(row)
         report["files"][cid] = dest.as_posix()
         changed = [k for k in sorted(old.keys() | row.keys()) if old.get(k) != row.get(k) or (k in old) != (k in row)]
-        report["changes"].append(dict(case_id=cid, index=i, format_fields=changed,
+        report["changes"].append(dict(case_id=cid, old_id=old_id, index=i, format_fields=changed,
                                       steps=len(row["steps"]), path=dest.as_posix()))
     if not errors and "summary" in linked:
         dest = rel / linked["summary"].name
         require(dest not in targets, f"{dest} 总结与其他材料冲突")
         old = blobs[report["materials"]["summary"]].decode("utf-8")
+        old = replace_ids(old, {module.name:changes}, module.name, report["unresolved"])
         targets[dest] = render(module.name, rows, points, old).encode()
     report["planned_hashes"] = {p.as_posix():digest(raw) for p, raw in targets.items()}
     report["ready"] = not errors
@@ -215,7 +228,9 @@ def write_copy(root, output, report, targets, rows):
             check_summary(got, got.linked["summary"])
         expected = {c["case_id"]:c for c in rows}
         actual = {c["case_id"]:c for c in got.cases}
-        require(expected == actual and set(expected) == set(report["input_ids"]), "回读发现 ID 或内容差异")
+        require(expected == actual and set(expected) == set(report["output_ids"])
+                and set(report["input_ids"]) == set(report["id_changes"])
+                and len(expected) == len(report["input_ids"]), "回读发现 ID 或内容差异")
         for cid, path in got.paths.items():
             require((Path(report["module"]) / path).as_posix() == report["files"][cid], f"{cid} 路径不符")
         require(all(digest((root / p).read_bytes()) == val for p, val in report["hashes"].items()),
@@ -229,6 +244,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="V3 汇总文件或模块目录")
     parser.add_argument("--root", type=Path, required=True, help="包含项目的输入内容根目录")
+    parser.add_argument("--module-code")
+    parser.add_argument("--registry", type=Path)
     parser.add_argument("--input-ref", help="可选，核对本地 Git 分支或完整提交")
     parser.add_argument("--point-names", type=Path, help="已确认的功能点编号到名称的 JSON 对象")
     parser.add_argument("--precheck", type=Path, help="转换时必须提供同一来源的预检报告")
@@ -244,7 +261,9 @@ def main():
             require(not args.report.resolve().is_relative_to(root) and not args.report.exists()
                     and not args.report.is_symlink(), "报告须为输入根目录外的新文件")
         try:
-            report, targets, rows = inspect(root, args.source, input_ref=args.input_ref, names=args.point_names)
+            report, targets, rows = inspect(root, args.source, input_ref=args.input_ref,
+                                                names=args.point_names, module_code=args.module_code,
+                                                registry=args.registry)
             if args.output and report["ready"]:
                 require(args.precheck is not None, "转换前请先预检，使用 --precheck 指定报告")
                 old = json_file(args.precheck)

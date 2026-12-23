@@ -43,21 +43,39 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(plan["invalid"], 0)
             self.assertEqual(plan["input_ids"], sorted(plan["valid_ids"]))
             self.assertEqual(len(plan["materials"]), (2, 0)[k])
-            gold = snapshot(FIX / "v4" / path)
+            gold = read_input(FIX / "v4" / path, FIX / "v4")
+            changes = plan["id_changes"]
+            self.assertEqual(changes, {r["case_id"]: f"TC-{plan['module_code']}-{i:04}"
+                                       for i, r in enumerate(gold.cases, 1)})
             for n in (1, 2):
                 dest = self.tmp / f"out-{k}-{n}"
                 result = self.invoke("--output", dest, "--precheck", pre, source=source)
                 self.assertEqual(result["content_differences"], [])
                 self.assertEqual(result["read_back"], plan["total"])
                 got = snapshot(dest / path)
-                self.assertEqual({f:a for f,(a,_) in got.items()}, {f:a for f,(a,_) in gold.items()})
+                materialized = {f:a for f,(a,_) in got.items()}
+                if n == 1:
+                    baseline = materialized
+                self.assertEqual(baseline, materialized)
                 doc = read_input(dest / path, dest)
+                self.assertEqual(doc.module_code, plan["module_code"])
+                self.assertEqual(doc.last_case_no, plan["total"])
+                self.assertEqual((doc.points, doc.metadata), (gold.points, gold.metadata))
+                self.assertEqual(doc.cases, [dict(r, case_id=changes[r["case_id"]]) for r in gold.cases])
+                if "source" in gold.linked:
+                    self.assertEqual(doc.linked["source"].read_bytes(), gold.linked["source"].read_bytes())
+                if "summary" in gold.linked:
+                    text = gold.linked["summary"].read_text(encoding="utf-8")
+                    for old, new in changes.items():
+                        text = text.replace(old, new)
+                    self.assertEqual(doc.linked["summary"].read_text(encoding="utf-8"), text)
                 if k == 1:
                     self.assertNotIn("summary", doc.linked)
                     self.assertEqual(doc.points["FP-001"], "FP-001")
                     continue
                 self.assertEqual(doc.report()["platforms"], EXPECTED["platforms"])
-                self.assertEqual(list(c["case_id"] for c in doc.cases), EXPECTED["ids_in_export_order"])
+                self.assertEqual(list(c["case_id"] for c in doc.cases),
+                                 [changes[i] for i in EXPECTED["ids_in_export_order"]])
                 self.assertEqual(doc.cases[0]["steps"][0]["expected"], "列表显示名称\n编号可见")
                 self.assertEqual(doc.cases[-1]["cleanup"], ["恢复隔离样本"])
                 self.assertNotIn("tags", doc.cases[-1])
@@ -69,7 +87,7 @@ class MigrationTests(unittest.TestCase):
                               backend_unset=lambda r:"backend_required" not in r,
                               核心流程=lambda r:"核心流程" in r.get("tags", []), 冒烟=lambda r:"冒烟" in r.get("tags", []))
                 for field, ids in EXPECTED["filters"].items():
-                    self.assertEqual([r["case_id"] for r in doc.cases if checks[field](r)], ids)
+                    self.assertEqual([r["case_id"] for r in doc.cases if checks[field](r)], [changes[i] for i in ids])
         self.assertEqual(snapshot(self.root), initial)
 
     def test_S17_errors_preserve_source_locations_and_unknown_fields(self):

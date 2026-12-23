@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-from case_v4 import CaseSet, collect, entry_metadata, read_v4
+from case_v4 import CaseSet, collect, read_v4
 from check_case_links import folder_identity
 from test_case_contract import no_duplicate_keys, require
 
@@ -138,15 +138,102 @@ def module_document(data):
     return dict(schema_version=data.version, metadata=data.metadata, cases=data.cases)
 
 
-def git_module(repo, sha, path, doc):
+def git_cases(repo, sha, path, doc):
     entry = Path(path)
     require(entry.name == "module.json", "V4 反馈需指定模块入口 module.json")
     base = entry.parent
-    data = CaseSet("4.0", entry, metadata=entry_metadata(doc, path))
-    return module_document(collect(repo.module_cases(sha, base), base, data))
+    data = CaseSet.from_entry(doc, entry)
+    return collect(repo.module_cases(sha, base), base, data)
+
+
+def git_module(repo, sha, path, doc):
+    return module_document(git_cases(repo, sha, path, doc))
+
+
+def mapped_input(args):
+    """Require independent Git proof. Never let a field in a feedback file enable aliases."""
+    from case_id_map import COMMIT, content_sha256, validate_map, verify_group
+    from case_v4 import json_file
+
+    require(args.repo and args.input_ref in ("main", "refs/heads/main") and args.cases_path
+            and bool(args.feedback_file) != bool(args.feedback_branch)
+            and not (args.remote or args.fetch or args.cases),
+            "编号对照须使用本地 --repo --input-ref main --cases-path 和反馈文件或反馈分支")
+    mapping = json_file(args.id_map)
+    project_dir = validate_map(mapping)
+    path = safe_path(args.cases_path)
+    base = PurePosixPath(path).parent
+    require(base.parent == project_dir and path == str(base / "module.json"), "对照与目标项目、模块入口不一致")
+    group = next((g for g in mapping["modules"] if g["module"] == base.name), None)
+    require(group, f"对照未包含目标模块 {base}")
+    repo = Repository(args.repo)
+    if args.feedback_file:
+        sha, snapshot = repo.resolve("refs/heads/main"), None
+        feedback = document(args.feedback_file.read_text(encoding="utf-8"))
+    else:
+        sha, snapshot = repo.refs("main", args.feedback_branch, None, False)
+        feedback = repo.read(snapshot, feedback_path(path))
+    require(feedback.get("input_branch") == mapping["input_branch"]
+            and feedback.get("cases_path") == path and feedback.get("project") == mapping["project"]
+            and feedback.get("module") == base.name, "反馈与对照的分支、项目、模块或路径不符")
+    source = mapping["source_commit"]
+    repo.git("merge-base", "--is-ancestor", source, sha)
+    old = git_cases(repo, source, path, repo.read(source, path))
+    current = git_cases(repo, sha, path, repo.read(sha, path))
+    verify_group(base, group, old, current)
+    aliases = {e["old_id"]: e for e in group["entries"]}
+    reverse = {e["new_id"]: e for e in group["entries"]}
+    revisions = {}
+
+    def revision(commit):
+        require(isinstance(commit, str) and COMMIT.fullmatch(commit), "缺少有效的反馈目标提交")
+        if commit not in revisions:
+            repo.git("merge-base", "--is-ancestor", commit, sha)
+            data = (old if commit == source else current if commit == sha else
+                    git_cases(repo, commit, path, repo.read(commit, path)))
+            if data.module_code is None:
+                repo.git("merge-base", "--is-ancestor", commit, source)
+            else:
+                repo.git("merge-base", "--is-ancestor", source, commit)
+                require(data.module_code == group["module_code"], "反馈修订的模块编码不符")
+            revisions[commit] = (data.module_code, {r["case_id"]: (str(base / data.paths[r["case_id"]]),
+                                                             content_sha256(r)) for r in data.cases})
+        return revisions[commit]
+
+    candidate = feedback.get("candidate_commit_sha")
+    code, index = revision(candidate)
+    verified, checked_targets = {}, set()
+    for kind in ("comments", "case_reviews"):
+        items = feedback.get(kind, [])
+        require(isinstance(items, list), "反馈需要评论和评审数组")
+        for item in items:
+            require(isinstance(item, dict), "反馈记录无效")
+            cid = item.get("case_id")
+            if cid is None and kind == "comments":
+                continue
+            require(isinstance(cid, str), "反馈用例编号无效")
+            pair = (reverse if code else aliases).get(cid)
+            require(pair and index.get(cid) == (pair["new_path" if code else "old_path"], pair["content_sha256"]),
+                    f"{base}/{cid} 候选编号、路径或内容不一致")
+            target = item.get("target_commit_sha", candidate if kind == "case_reviews" else None)
+            tagged, rows = revision(target)
+            if target not in checked_targets:
+                repo.git("merge-base", "--is-ancestor", target, candidate)
+                checked_targets.add(target)
+            original = pair["new_id" if tagged else "old_id"]
+            require(rows.get(original) == (pair["new_path" if tagged else "old_path"], pair["content_sha256"]),
+                    f"{base}/{original} 反馈目标编号、路径或内容不一致")
+            if kind == "comments":
+                require(type(item.get("id")) is int, "评论缺少编号")
+                verified[item["id"]] = original
+            item.update(case_id=pair["new_id"], original_case_id=pair["old_id"],
+                        original_path=pair["old_path"], new_path=pair["new_path"], source_commit=source)
+    return module_document(current), feedback, sha, snapshot, verified
 
 
 def load(args):
+    if args.id_map:
+        return mapped_input(args)
     if args.feedback_file:
         require(args.cases and not (args.repo or args.input_ref or args.feedback_branch or args.remote or args.fetch),
                 "本地文件模式请提供 --cases，不混用 Git 选项")
@@ -228,7 +315,7 @@ def compare_anchor(thread, case):
     return None if same else "引用内容已变化"
 
 
-def analyze(doc, feedback, sha=None, snapshot=None, *, cases_path=None, case_ids=(), status="open",
+def analyze(doc, feedback, sha=None, snapshot=None, verified=None, *, cases_path=None, case_ids=(), status="open",
             blocking=None, input_ref=None):
     require(doc.get("schema_version") in ("3.0", "4.0") and isinstance(doc.get("cases"), list)
             and isinstance(doc.get("metadata"), dict), "需要 V3 汇总文件或 V4 模块")
@@ -252,7 +339,7 @@ def analyze(doc, feedback, sha=None, snapshot=None, *, cases_path=None, case_ids
         warnings.append("缺少可核对的输入分支，不能确认评论适用范围")
     if not sha:
         warnings.append("本地文件未核实输入提交，需核对原始路径及版本")
-    elif sha != candidate:
+    elif sha != candidate and verified is None:
         warnings.append("反馈候选版本与输入提交不同，需核对适用性")
     if feedback.get("import_error") or feedback.get("sync_status") not in (None, "synced"):
         warnings.append("平台同步或导入异常")
@@ -281,10 +368,13 @@ def analyze(doc, feedback, sha=None, snapshot=None, *, cases_path=None, case_ids
         if ((status != "all" and t["status"] != status)
                 or (blocking is not None and t["blocking"] != blocking)):
             continue
-        reason = compare_anchor(t, cases.get(cid))
-        if not reason and (not sha or t.get("target_commit_sha") != sha or warnings):
+        alias = verified.get(t["id"]) if verified is not None else None
+        row = dict(cases[cid], case_id=alias) if alias else cases.get(cid)
+        reason = compare_anchor(t, row)
+        if not reason and (not sha or (not alias and t.get("target_commit_sha") != sha) or warnings):
             reason = "目标版本待核对"
-        groups[cid].append({**t, "verification": reason or "引用与版本一致"})
+        success = "原编号、引用与换号版本一致" if alias else "引用与版本一致"
+        groups[cid].append({**t, "verification": reason or success})
     items = []
     for cid, threads in groups.items():
         threads.sort(key=lambda t: (t["status"] != "open", -int(t["blocking"]), t["id"]))
@@ -307,6 +397,8 @@ def show(result):
     print("待确认", result["totals"].get("open", 0), "已解决", result["totals"].get("resolved", 0),
           "筛选后评论", sum(len(g["comments"]) for g in result["groups"]))
     for group in result["groups"]:
+        if group["comments"] and group["comments"][0].get("original_case_id"):
+            print("原编号", group["comments"][0]["original_case_id"], group["comments"][0].get("original_path"))
         print(group["case_id"] or "历史模块评论", (group["review"] or {}).get("status", "无逐条结论"))
         for t in group["comments"]:
             print(f"  #{t['id']}", "阻塞" if t["blocking"] else "建议",
@@ -319,7 +411,7 @@ def show(result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("repo", "feedback-file", "cases"):
+    for key in ("repo", "feedback-file", "cases", "id-map"):
         parser.add_argument("--" + key, type=Path)
     for key in ("input-ref", "feedback-branch", "cases-path", "remote"):
         parser.add_argument("--" + key)

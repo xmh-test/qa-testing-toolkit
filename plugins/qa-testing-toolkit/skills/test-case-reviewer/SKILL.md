@@ -17,8 +17,9 @@ description: 评审已有测试用例的需求覆盖、可执行性、预期结�
 
 在本技能目录运行 `python3 scripts/validate_test_artifacts.py "$INPUT" --details` 查看 V4。按顺序检查前置条件、每步动作与同一步预期。仅在有 `cleanup` 时单列清理操作。确认动作有依据，不从原有步骤中自行抽取。`--json` 可单独返回可比对的结构化结果。
 
-- 单条输入检查字段、文件名与功能点路径。只对这一条给结论。
+- 单条输入同时读取模块入口，检查字段、文件名、模块码、流水高位与实际功能点路径。只对这一条给结论。
 - 模块目录或 `module.json` 会聚合整个 `cases/`，检查重复 ID、目录冲突、入口及关联材料。涉及根目录引用时补充 `--root "$REPO"`。按全量 ID 核对总结、覆盖和端并集。逐条核对 `platforms`、`destructive`、后端测试是／否／未设置和可选业务标签。
+- 旧 V4 保留原编号只读检查。需要项目级结论时用 `../test-case-generator/scripts/check_project.py --project "$PROJECT_DIR"` 检查跨模块重号和编码冲突。历史占用和并行分号按[模块编号](../test-case-generator/references/module-numbers.md)核对，缺少证据时注明检查范围。
 - 旧版 V3 先执行严格校验。原文可读但不符合生成规范时，另用 `--compat` 查看原始条目、可转换内容和异常位置。仅评审不迁移，不执行 Git 或读取评论。
 
 ## 两层评审

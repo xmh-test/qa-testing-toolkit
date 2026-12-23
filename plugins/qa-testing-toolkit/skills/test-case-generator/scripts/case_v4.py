@@ -9,13 +9,14 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from case_numbers import KEYS, numbering, serial
 from check_case_links import content_path, reference_candidates
 from test_case_contract import PLATFORM_TAGS, PRIORITIES, ValidationError, no_duplicate_keys, require
 
 FIELDS = {"case_id", "functional_point_id", "title", "case_type", "priority", "precondition",
           "steps", "platforms", "destructive", "backend_required", "tags", "cleanup",
           "requirement_ids", "acceptance_criteria_ids"}
-RESERVED = {"schema_version", "program", "module", "functional_module", "directory",
+RESERVED = KEYS | {"schema_version", "program", "module", "functional_module", "directory",
             "expected", "platform", "metadata", "cases"}
 FP = re.compile(r"FP-\d+")
 INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -98,6 +99,7 @@ def entry_metadata(doc, path):
     bad = forbidden & (doc.keys() | meta.keys())
     require(not bad, f"{path} 模块入口不允许字段 {sorted(bad)}")
     require(isinstance(meta.get("artifacts", {}), dict), f"{path} metadata.artifacts 应为对象")
+    numbering(doc, path)
     return meta
 
 
@@ -151,11 +153,21 @@ class CaseSet:
     warnings: list = field(default_factory=list)
     linked: dict = field(default_factory=dict)
     single: bool = False
+    module_code: str | None = None
+    last_case_no: int | None = None
+
+    @classmethod
+    def from_entry(cls, doc, path, *, single=None):
+        meta = entry_metadata(doc, path)
+        return cls("4.0", single or path, metadata=meta, single=single is not None,
+                   module_code=doc.get("module_code"), last_case_no=doc.get("last_case_no"))
 
     def report(self):
         result = dict(version=self.version, count=len(self.cases), cases=self.cases,
                       warnings=self.warnings, paths=self.paths)
         if self.version == "4.0":
+            if self.module_code:
+                result.update(module_code=self.module_code, last_case_no=self.last_case_no)
             result.update(cases=[canonical(c) for c in self.cases],
                           platforms=sorted({p for c in self.cases for p in c["platforms"]}),
                           priorities=dict(Counter(c["priority"] for c in self.cases)))
@@ -168,7 +180,10 @@ def id_order(value):
 
 
 def sorted_rows(rows):
-    return sorted(rows, key=lambda c: (id_order(c["functional_point_id"]), id_order(c["case_id"])))
+    def sort_key(c):
+        fp, cid = id_order(c["functional_point_id"]), id_order(c["case_id"])
+        return fp[0], cid[0], fp[1], cid[1]
+    return sorted(rows, key=sort_key)
 
 
 def collect(items, module, result):
@@ -176,6 +191,7 @@ def collect(items, module, result):
     seen = {}
     conflicts = []
     entries = []
+    spellings = {}
     for rel, case in items:
         path = module / rel
         require(not is_v3(case), f"{path} 与 V4 入口并存")
@@ -196,8 +212,17 @@ def collect(items, module, result):
     for path, case in entries:
         parts = path.relative_to(module).parts
         require(len(parts) >= 3 and parts[0] == "cases", f"{path} 缺少功能点目录")
+        for i, part in enumerate(parts):
+            safe_name(part[:-5] if i == len(parts) - 1 else part, f"{path} 路径")
+            actual = "/".join(parts[:i + 1])
+            other = spellings.setdefault(key(actual), actual)
+            require(other == actual, f"{path} 路径规范化冲突 {other} 与 {actual}")
         folder = parts[1]
         validate_case(case, path, folder)
+        if result.module_code:
+            n = serial(case["case_id"], result.module_code, path)
+            require(n <= result.last_case_no,
+                    f"{path} 编号 {n} 大于 last_case_no {result.last_case_no}")
         fp, cid = case["functional_point_id"], case["case_id"]
         old = result.points.setdefault(fp, folder)
         require(old == folder, f"{path} [{cid}] {fp} 目录冲突：{old} 与 {folder}")
@@ -257,15 +282,25 @@ def read_v4(path, root=None):
     boundary = Path(root).resolve(strict=True) if root else module
     require(path.is_relative_to(boundary) and not boundary.is_symlink(), f"{path} 超出内容根目录 {boundary}")
     content_path(boundary, path.relative_to(boundary).as_posix())
-    data = json_file(path)
-    result = CaseSet("4.0", path, single=single)
+    entry = module / "module.json"
+    content_path(boundary, entry.relative_to(boundary).as_posix())
+    result = CaseSet.from_entry(json_file(entry), entry, single=path if single else None)
     if single:
+        data = json_file(path)
         validate_case(data, path)
         return collect([(path.relative_to(module), data)], module, result)
-    result.metadata = entry_metadata(data, path)
     others = list(legacy_entries(module))
     require(not others, f"{path} 与 V3 入口并存：{others}")
     result.linked = materials(boundary, path, result.metadata, result.warnings)
     folder = content_path(boundary, (module / "cases").relative_to(boundary).as_posix())
     require(folder.is_dir(), f"{folder} 缺少用例目录")
-    return collect(((p.relative_to(module), json_file(p)) for p in walk_files(folder)), module, result)
+    collect(((p.relative_to(module), json_file(p)) for p in walk_files(folder)), module, result)
+    if result.module_code and result.linked.get("summary"):
+        from v4_summary import retired
+        ids = retired(result.linked["summary"].read_text(encoding="utf-8"))
+        require(not ids.intersection(result.paths), f"{module} 已删除编号被复用")
+        for cid in ids:
+            if cid.startswith(f"TC-{result.module_code}-"):
+                require(serial(cid, result.module_code, path) <= result.last_case_no,
+                        f"{path} last_case_no 低于已删除编号 {cid}")
+    return result

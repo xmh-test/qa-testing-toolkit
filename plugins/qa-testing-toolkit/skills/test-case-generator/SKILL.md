@@ -13,14 +13,14 @@ description: 按需求、PRD 或 UI 依据设计和增量修订测试用例，�
 - **局部修改**先读目标、变更依据及[增量检查](references/incremental-update.md)。用户的明确修订可以直接作为依据。只加载受影响字段的[用例规范](references/common_case_rules.md)和对应的[V4](references/test_case_schema_v4.md)或[V3](references/test_case_schema_v3.md)协议。保留已有有效范围、编号、未涉及内容和创建时间。单纯措辞或优先级调整无需重读全套专项。
 - **新建、扩展或改变业务行为**按下方设计流程覆盖新增或受影响的功能点。完全没有需求来源时说明缺少的输入，局部未知时先完成确定部分。
 - **仓库接入或 Git 操作**按[Git 与项目接入](references/git-integration.md)核对实际模块、分支和引用。默认不读取评论、不执行 Git 操作。
-- **迁移**仅在用户明确要求时读取[迁移说明](references/migration.md)，先预检再输出隔离副本。普通更新保留原格式。多个有效入口先暂停该模块。
+- **迁移**仅在用户明确要求时选择[V3 转换](references/migration.md)或[旧 V4 换号](references/module-numbers.md)，先预检再输出隔离副本。普通更新保留原格式。多个有效入口先暂停该模块。
 
 ## 设计与覆盖
 
 1. 确认项目、模块、平台及需求版本。仅有设计稿时由同插件 `test-ui-designer` 提取测试依据。按 `../test-ui-designer/references/source-reading.md` 核对平台与页面总览，复用有效依据并补齐缺口。
 2. 按[功能点追溯](references/functional_point_profile.md)建立需求、验收标准和功能点对应关系。根据[风险设计](references/risk-design.md)和[场景扩展入口](references/extensions/index.md)确定产品、端、架构和能力，仅加载适用扩展。核对关键操作的独立结果、异常、恢复和数据保护。
 3. 按[用例规范](references/common_case_rules.md)和[V4 协议](references/test_case_schema_v4.md)设计。规则未知保留候选，环境未就绪且判据明确的用例保留并标待准备。涉及产品决策或多来源冲突时读[确认与证据](references/confirmation-and-evidence.md)，合并同类问题，每批最多 10 项。
-4. 大模块先确定范围及编号，再按功能点分批生成和检查。合并后跨批去重，反查遗漏、优先级和所有范围内的验收标准及平台。已有 ID 沿用，新增追加，删除不复用。
+4. 新模块按[模块编号](references/module-numbers.md)核对编码和可用历史，按模块连续分号。已有模块沿用编码，旧版不自动换号。大模块先确定范围及编号，再按功能点分批生成和检查。合并后跨批去重，反查遗漏、优先级和所有范围内的验收标准及平台。已有 ID 沿用，新增追加，删除不复用。
 
 ## 产物与验证
 
@@ -33,8 +33,9 @@ python3 scripts/generate_cases.py --root "$ROOT" --project "$PROJECT" --module "
 python3 scripts/generate_cases.py --root "$ROOT" --project "$PROJECT" --module "$MODULE" \
   --point FP-001=查看记录 --put "$DRAFT"
 python3 scripts/test_case_contract.py "$ROOT/$PROJECT/$MODULE" --root "$ROOT" --summary "$SUMMARY"
+python3 scripts/check_project.py --project "$ROOT/$PROJECT"
 ```
 
-3. `--put -` 从标准输入读取。`--source` 可指定已有来源。`--summary` 在生成命令中指定总结文件名，在校验命令中提供实际路径。新增时可省略 ID 自动追加，后续重跑传入已分配的 ID。重复执行前核对计划、历史和个别文件差异。按用户指定的其他格式交付时不强加默认产物。
+3. 两次生成命令可传相同的 `--module-code REC` 指定新模块编码，未指定时核对试算建议。`--put -` 从标准输入读取。`--source` 可指定已有来源。`--summary` 在生成命令中指定总结文件名，在校验命令中提供实际路径。新增时可省略 ID 自动追加，后续重跑传入已分配的 ID。重复执行前核对计划、历史和个别文件差异。按用户指定的其他格式交付时不强加默认产物。
 4. 自动统计区块按全量唯一 ID、优先级、功能点及追溯同步，区块外补充风险、依据和缺口。自定义总结另行人工核对。用同插件 `test-case-reviewer` 做语义自检。局部修订只复查受影响的判据和追溯。修复严重或重要缺陷，连续三轮未解决保留草稿。校验失败不替换原始资产。
 5. 交付实际路径、范围、唯一用例数、分端执行范围、关联材料、验证结果、设计缺口和执行准备。旧版文件可沿用原入口只读校验，`--compat` 用于查看非标准 V3 原文和具体问题。仅在用户要求时另用 `test-case-to-sheets` 聚合整个模块。临时输入与报告放在模块之外。

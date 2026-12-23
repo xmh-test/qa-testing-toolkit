@@ -72,6 +72,11 @@ class V4Test(unittest.TestCase):
 
     def generate(self, rows=(), **kwargs):
         from generate_cases import generate
+        # Exercise legacy update semantics on an existing unnumbered V4 module.
+        if rows and not self.module.exists():
+            write(self.entry, {"schema_version": "4.0"})
+            first = rows[0]
+            write(self.module / "cases" / first["functional_point_id"] / (first["case_id"] + ".json"), first)
         return generate(self.root, "项目", "记录", rows, **kwargs)
 
     def test_S02_one_module(self):
@@ -85,10 +90,11 @@ class V4Test(unittest.TestCase):
         self.assertEqual({p.name for p in self.module.iterdir()}, {"module.json", "记录_测试用例总结.md", "cases"})
 
     def test_S03_filename(self):
+        rows = [dict(sample(i), case_id=f"TC-REC-{i:04}") for i in (1, 2)]
         run(GEN / "generate_cases.py", "--root", self.root, "--project", "项目", "--module", "记录",
-            "--put", write(self.root / "draft.json", [sample(), sample(2)]), "--point", "FP-001=查看记录")
+            "--module-code", "REC", "--put", write(self.root / "draft.json", rows), "--point", "FP-001=查看记录")
         self.assertEqual(len(list(self.module.rglob("*.json"))), 3)
-        for case in (sample(), sample(2)):
+        for case in rows:
             path = self.folder / (case["case_id"] + ".json")
             self.assertEqual(json.loads(path.read_text()), case)
             self.assertEqual(read_input(path).cases, [case])
@@ -340,6 +346,9 @@ class V4Test(unittest.TestCase):
         tool = GEN / "read_review_feedback.py"
         self.git("init", "-q", "-b", "input/a")
         self.generate([sample()])
+        other = self.root / "项目" / "其他"
+        write(other / "module.json", {"schema_version":"4.0"})
+        write(other / "cases/FP-001/TC-FP001-001.json", sample())
         generate(self.root, "项目", "其他", [sample()])
         self.git("add", ".")
         self.git("commit", "-qm", "用例")

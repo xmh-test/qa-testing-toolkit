@@ -19,6 +19,8 @@
 
 新建模块默认使用 [V4 目录与字段](plugins/qa-testing-toolkit/skills/test-case-generator/references/test_case_schema_v4.md)。模块以 `module.json` 为入口，明细保存在 `cases/功能点编号_名称/用例ID.json`。新建时维护一份 Markdown 总结，可直接引用已有需求。V3 继续按原格式读取，只有显式调用[迁移工具](plugins/qa-testing-toolkit/skills/test-case-generator/references/migration.md)才在临时目录转换。可使用[联合验收样本](tests/fixtures/manual-v4/README.md)复核两种格式。
 
+新模块用 `module_code` 和 `last_case_no` 维护全模块流水，如 `TC-REC-0001`。删除不回收，移动功能点不换号。旧 V4 沿用已有编号。查看[项目校验、合成样本与显式换号](plugins/qa-testing-toolkit/skills/test-case-generator/references/module-numbers.md)了解历史占号、并行冲突和独立对照文件。
+
 按需使用[目录与入口识别](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)、[局部更新检查](plugins/qa-testing-toolkit/skills/test-case-generator/references/incremental-update.md)和[只读评审反馈](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。仅明确要求时读取评论。
 
 接入测试平台的 Flutter 项目按[模块版本核对](plugins/qa-testing-toolkit/skills/test-flutter-integration/references/case-version-check.md)维护代码。执行器随测试平台单独提供。合成回归场景见[验证说明](tests/skill_regression.md)。

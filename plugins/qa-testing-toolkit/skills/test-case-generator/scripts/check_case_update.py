@@ -68,18 +68,20 @@ def v4_identity(row):
 
 
 def compare_v4(left, right, allow_id, allow_field, history, summary):
-    from case_v4 import canonical
+    from case_v4 import read_v4
+    from case_numbers import serial
     from generate_cases import historical_ids, next_id
     from v4_summary import check_summary, retired, section
 
     require(left.version == right.version == "4.0", "跨协议对比请使用迁移工具")
     require(not left.single and not right.single, "增量检查需要完整模块")
-    old = {c["case_id"]: canonical(c) for c in left.cases}
-    new = {c["case_id"]: canonical(c) for c in right.cases}
+    require(left.module_code == right.module_code, "模块编码变化，旧 V4 换号需使用专用工具")
+    old = {c["case_id"]: c for c in left.cases}
+    new = {c["case_id"]: c for c in right.cases}
     added, deleted = sorted(new.keys() - old.keys()), sorted(old.keys() - new.keys())
     shared = sorted(old.keys() & new.keys())
     fields = {cid: sorted(k for k in old[cid].keys() | new[cid].keys()
-                          if old[cid].get(k) != new[cid].get(k))
+                          if k not in old[cid] or k not in new[cid] or old[cid][k] != new[cid][k])
               for cid in shared if old[cid] != new[cid]}
     moved = {cid: [left.paths[cid], right.paths[cid]] for cid in shared
              if left.paths[cid] != right.paths[cid]}
@@ -92,10 +94,27 @@ def compare_v4(left, right, allow_id, allow_field, history, summary):
                       for name in sorted(set(names) - set(allow_field)))
         if added or deleted or moved:
             errors.append("仅允许修改字段，实际发生了新增、移动或删除")
-    previous = historical_ids(history)
+    if right.module_code:
+        floor = left.last_case_no
+        for p in history:
+            earlier = read_v4(p)
+            require(not earlier.single and earlier.module_code == right.module_code
+                    and earlier.path.parent.parent.name == right.path.parent.parent.name, "历史模块或项目不匹配")
+            floor = max(floor, earlier.last_case_no)
+        if right.last_case_no < floor:
+            errors.append(f"last_case_no 回退，历史高位为 {floor}")
+        if allow_field and right.last_case_no != left.last_case_no:
+            errors.append("仅允许修改字段，流水高位发生变化")
+        previous = set()
+    else:
+        previous = historical_ids(history)
     if left.linked.get("summary"):
         previous.update(retired(left.linked["summary"].read_text(encoding="utf-8")))
     for cid in added:
+        if right.module_code:
+            if serial(cid, right.module_code, right.path) <= floor:
+                errors.append(f"疑似复用历史编号 {cid}")
+            continue
         fp = new[cid]["functional_point_id"]
         limit = next_id(fp, old.keys() | previous)
         prefix, high = limit.rsplit("-", 1)
@@ -124,7 +143,8 @@ def compare_v4(left, right, allow_id, allow_field, history, summary):
     if allow_field and meta:
         errors.append("仅允许修改用例字段，模块引用发生改变")
     return dict(before=len(old), after=len(new), added=added, deleted=deleted, modified=fields,
-                moved=moved, unchanged=len(shared)-len(fields),
+                moved=moved, unchanged=len(shared)-len(fields), module_code=right.module_code,
+                last_case_no=right.last_case_no,
                 priorities=dict(Counter(c["priority"] for c in new.values())), metadata=meta,
                 summary_checked=checked, warnings=warnings, errors=errors)
 

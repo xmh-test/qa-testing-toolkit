@@ -15,6 +15,19 @@ python3 scripts/read_review_feedback.py --feedback-file "$FEEDBACK_JSON" --cases
 - 本地 `--cases` 支持 V4 模块目录、入口或旧版汇总文件。本地导出文件可另传 `--cases-path` 复核路径。没有输入提交证明时不能断言版本一致。文件不存在、读取失败或版本未知不能解释为零条意见。
 - `--case-id` 可重复，`--status open|resolved|all` 默认 open，`--blocking 1|0` 默认为不限。`--json` 输出含原评论及回复的分组结果，可能包含敏感信息，仅限授权范围。
 
+## 显式核对换号前反馈
+
+仅在用户要求读取历史意见并提供受信任的[编号对照](module-numbers.md)时使用。变量 `MAP` 指向业务树外的 `case-id-map.json`。目标为本地 main 上的模块入口，`--case-id` 使用目标新编号。
+
+```sh
+python3 scripts/read_review_feedback.py --repo "$REPO" --input-ref main --feedback-branch "$FEEDBACK" \
+  --cases-path "$CASES_PATH" --id-map "$MAP" --status all --json
+```
+
+也可用 `--feedback-file "$FEEDBACK_JSON"` 替代反馈分支，保留本地 Git、输入分支和入口参数。映射模式禁止远端抓取，不能仅凭导出目录、反馈内字段或同名编号推断归属。核对项目、模块、入口、输入分支、冻结源提交、目标树、候选修订和评论目标修订。允许较早的有效修订，要求路径和除编号外的原始内容一致。目标模块已发生后续内容增删或改动时，使用受信任的换号时快照重新验证，不能把历史结论直接用于新内容。
+
+结果按新 ID 分组，保留 `original_case_id`、`original_path`、`new_path`、`source_commit`、评论目标提交、原文、回复与状态。只做只读核对，原始反馈及历史报告保持原样。
+
 ## 解读
 
 `comments[].status` 的 open / resolved 分别表示待确认 / 已解决。`blocking` 表示阻塞，`anchor_outdated` 表示原锚点变化。`case_reviews` 仅记录当前逐条结论 approved / rejected / pending，`case_counts` 为当前统计。撤销评审不等于解决评论。完整操作历史由平台保存。

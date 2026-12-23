@@ -8,6 +8,8 @@
 2. 用 `python3 scripts/case_scope.py --root "$REPO" --project "$PROJECT" --module "$MODULE"` 确认唯一入口和材料。跳过可选的 `test_cases/` 或 `4-test_cases/`，再取项目和模块。V4 以 `module.json` 和 `cases/` 为准，平台汇总所有用例的适用端。V3 按汇总 JSON 内容发现。入口冲突先停止该模块。仅在明确处理旧批次时使用 `--legacy-batches`。
 3. 按[协议](test_case_schema_v4.md)核对本地引用，`python3 scripts/check_case_links.py "$ENTRY" --root "$REPO"`。只解析仓库内唯一目标。文字和网址按原文保留。无需新增需求。外部绝对路径不读取。已有来源和总结应在同一输入提交中可访问。
 
+并行新增用例时，合并前对共同基线、最新主线和候选的项目目录运行[离线并行检查](module-numbers.md)。同号冲突先人工确认归属。换号对照、登记、预检报告及工作副本放在业务树外，禁止将对照文件当成自动继承审批的授权。
+
 ## 分辨预期差异
 
 用 `generate_cases.py --dry-run` 预览写入、删除和功能点目录更名，保留本次允许的 ID 与文件列表。用[增量检查](incremental-update.md)核对更新前后的内容。改一条预期通常只改一个 JSON。新增、删除或修改追溯、优先级时复核总结。目录更名应保持 ID 集合及未修改的内容一致。

@@ -101,6 +101,8 @@ def discover(root, project=None, module=None, platform=None, *, legacy_batches=F
                     if platform and platform not in union:
                         continue
                     row.update(version="4.0", platforms=union, count=len(data.cases))
+                    if data.module_code:
+                        row.update(module_code=data.module_code, last_case_no=data.last_case_no)
                     linked, notes = data.linked, data.warnings
                 else:
                     if platform and target != platform:

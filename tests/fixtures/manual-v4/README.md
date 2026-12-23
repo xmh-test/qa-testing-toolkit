@@ -7,4 +7,4 @@
 - 先核对新导入数据，评审操作使用独立的测试账号。要复现 04 清单的筛选场景，在平台通过 A、保留 B 待评审、带评论拒绝 C。`seed_reviews_after_import` 表示这些操作完成后的预期，与原始输入分开。
 - 负向样本有两个相同 ID、第 2 条预期缺失、未知风险、缺失功能点和未知扩展字段。预检失败，应保留原输入和上次有效版本，无 V4 输出。
 
-在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -p 'test_migrate_v4.py'`。验证工具生成的文件与这里保存的快照一致。平台导入、页面状态和分支联调另行验收。
+在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -p 'test_migrate_v4.py'`。这里保存旧编号快照。显式 V3 转换按 `id_changes` 逐项复核新编号、预期内容和重复输出。旧 V4 换号另有[合成联调命令](../../../plugins/qa-testing-toolkit/skills/test-case-generator/references/module-numbers.md)。平台导入、页面状态和分支联调另行验收。
