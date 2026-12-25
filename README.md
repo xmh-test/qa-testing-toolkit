@@ -1,6 +1,6 @@
 # QA Testing Toolkit
 
-面向中文软件测试工作流的 Codex/ChatGPT 插件集合，提供需求分析、测试资产导出、Flutter 集成测试及已确认问题的缺陷整理与提交能力。
+面向中文软件测试工作流的 Codex/ChatGPT 插件集合，提供需求分析、测试资产导出、自动化测试开发与回归、已确认问题的缺陷整理与提交能力。
 
 ## 包含的 skills
 
@@ -12,7 +12,7 @@
 | `test-case-generator` | 通用用例设计，按上下文引用场景扩展，按模块生成或更新 V4 单条用例及总结 |
 | `test-case-reviewer` | 评审用例结构、覆盖、可执行性及业务规则依据 |
 | `test-case-to-sheets` | 按需聚合手工用例模块并导出 Excel |
-| `test-flutter-integration` | 在 Flutter 源码工程编写、调试和运行 `integration_test`，MCP 可选，交付原生证据与 HTML |
+| [`test-automation`](plugins/qa-testing-toolkit/skills/test-automation/SKILL.md) | 基于源码编写、审查、调试和运行自动化测试，核对业务预期，生成本地报告 |
 | `test-bug-submit` | 查重后提交飞书项目缺陷，同一问题补充已有 Bug，已解决或已关闭且再次复现时重开，写后回读校验 |
 
 ## 维护测试资产
@@ -23,18 +23,23 @@
 
 按需使用[目录与入口识别](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)、[局部更新检查](plugins/qa-testing-toolkit/skills/test-case-generator/references/incremental-update.md)和[只读评审反馈](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。仅明确要求时读取评论。
 
-接入测试平台的 Flutter 项目按[模块版本核对](plugins/qa-testing-toolkit/skills/test-flutter-integration/references/case-version-check.md)维护代码。执行器随测试平台单独提供。合成回归场景见[验证说明](tests/skill_regression.md)。
+自动化测试可从一句需求、既有测试或业务用例开始。有明确编号时按[业务用例与版本](plugins/qa-testing-toolkit/skills/test-automation/references/common/business-cases.md)处理。参见[可复验示例](tests/automation/README.md)。
 
 ## 选择测试执行方式
 
 | 需求 | 技能 | 前提与交付 |
 | --- | --- | --- |
-| 写成可复跑的 Flutter 回归脚本，或运行已有 Dart 集成测试 | [`test-flutter-integration`](plugins/qa-testing-toolkit/skills/test-flutter-integration/SKILL.md) | 有 Flutter 源码、项目工具链和目标设备；运行 `integration_test`，保留原生日志和本地 HTML。MCP 可单独用于探索和失败定位。 |
+| 编写自动化测试、复现失败或仅重建报告 | [`test-automation`](plugins/qa-testing-toolkit/skills/test-automation/SKILL.md) | 使用工程已有框架与工具链。提供 Dart、Flutter、Patrol 指南，报告可单独离线生成。 |
 | 拿成品和现有用例，通过界面操作完成黑盒验证或续测 | [`test-executor`（已禁用）](plugins/qa-testing-toolkit/disabled-skills/test-executor/SKILL.md) | 通过 Computer Use 操作成品，保存执行断点、证据、Excel 和测试总结。源码保留供开发验证。 |
 
 插件只从 `skills/` 加载技能。Computer Use 执行技能保存在 `disabled-skills/test-executor/`，完成验证后可将目录移回 `skills/` 恢复加载。
 
-若 Flutter 项目已安装旧版独立 `flutter-mcp-test`，使用新版时通过 `$test-flutter-integration` 明确调用；建议只保留一个 Flutter 技能来源，避免两份规则同时被选中。
+**调用迁移**　`$test-flutter-integration` 已更名为 `$test-automation`。将提示词和引用路径换成新名称。原生测试仍可单独运行，历史报告输入继续只读展示。
+
+- “使用 `$test-automation`，按业务用例编写两端测试，沿用现有 PO，只做静态检查。”
+- “使用 `$test-automation`，只复现草稿改名后首次打开失败的问题，保留日志，不改代码。”
+- “使用 `$test-automation`，在指定桌面和手机上运行草稿回归，保留所有尝试并生成离线报告。”
+- “使用 `$test-automation`，仅根据现有证据重建报告，检查两台同系统设备的重试是否分开。”
 
 ## 安装
 
@@ -94,7 +99,7 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 同一模块默认维护一套当前用例产物，使用稳定文件名并沿用已确认的 JSON 和关联总结。接入平台时按项目和模块目录确定唯一入口，遇到其他用例入口时停止并核对。另存、归档或分批按用户明确要求处理。
 
-生成与更新默认在本地完成。接入 Agent Case Manager 或用户要求 Git 操作时，按需读取 [Git 与项目接入](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)。用户明确要求查看或处理评论时另读 [评审反馈处理](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。从 [用例生成技能目录](plugins/qa-testing-toolkit/skills/test-case-generator/SKILL.md) 按任务选择以下五个命令。另有四个内部模块，分别负责 V4 读取、编号规则、设计一致性和总结。
+生成与更新默认在本地完成。用户要求 Git 操作时，按需读取 [Git 与项目接入](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)。用户明确要求查看或处理评论时另读 [评审反馈处理](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。从 [用例生成技能目录](plugins/qa-testing-toolkit/skills/test-case-generator/SKILL.md) 按任务选择以下五个命令。另有四个内部模块，分别负责 V4 读取、编号规则、设计一致性和总结。
 
 ```sh
 python3 scripts/check_project.py --scan --root "$ROOT"

@@ -2,6 +2,19 @@
 
 按版本从新到旧排列，日期取自首次写入该版本号的 Git 提交。各条目记录当时的行为，当前用法见 [README](README.md)。
 
+## 未发布
+
+### 自动化测试技能更名与迁移
+
+- 将 `test-flutter-integration` 更名为 `test-automation`。原调用词和引用目录请换用新名称。可直接从需求、已有测试或业务用例开始，按任务选读通用指南和 Dart、Flutter、Patrol 专题。静态审查、编写、运行、排错和只看报告分别限定操作范围。
+- 业务编号按原文保留。需要记录版本时按单条业务文件最后一次已核实的提交选填。无需文件头共享版本或逐条包装断言，不批量改动旧测试。两端共用编号须核对同一目标和全部预期，区分缺少检查与业务差异。
+- 增加页面对象、数据恢复、精确选例和重试示例，保留真实启动、诊断和宿主辅助边界。使用独立示例核对有分类及无分类的用例、无编号测试、七组选择、超时回读与清理失败。
+
+### 本地报告与证据
+
+- 新增可选的原生结果转换，支持已核对的 Flutter 机器事件、单目标 XCTest 导出和明确归属的项目结构化结果。原有版本 1 摘要仍可只读生成报告，不需要重写历史文件。
+- 新版离线报告区分业务编号、原生实现、实际目标和每次尝试。可筛选并重算可见统计，保留原始错误、清理结果和复跑历史。检查器核对证据归属、附件及本地路径，区分报告完整性与业务结论。使用新的输出文件名，避免覆盖已有报告。
+
 ## 0.13.0 · 跨端用例一致性校验与 V4 工具精简
 
 2026-12-23
@@ -88,15 +101,15 @@
 
 ### Flutter 测试代码维护
 
-- 每个独立 Dart 入口在文件头记录 `acm-cases-commit` 和 `acm-cases-path`。以模块、用例 ID 和预期序号定位断言。`E01` 对应第 1 项预期，同一项可有多个不同的断言 ID。已有显式 `[E01]` 仍受支持，详见[源码关联规则](plugins/qa-testing-toolkit/skills/test-flutter-integration/references/platform-source-mapping.md)。
-- 仅在编写或维护已接入平台的测试代码时，调用平台执行器提供的 [`check-cases`](plugins/qa-testing-toolkit/skills/test-flutter-integration/references/case-version-check.md) 核对当前模块。预期插入、删除或调序后重新核对序号，同一文件内受影响的测试全部核实后再更新共享版本。
+- 每个独立 Dart 入口在文件头记录 `acm-cases-commit` 和 `acm-cases-path`。以模块、用例 ID 和预期序号定位断言。`E01` 对应第 1 项预期，同一项可有多个不同的断言 ID。已有显式 `[E01]` 仍受支持。
+- 仅在编写或维护已接入平台的测试代码时，调用平台执行器提供的 `check-cases` 核对当前模块。预期插入、删除或调序后重新核对序号，同一文件内受影响的测试全部核实后再更新共享版本。
 - 配套平台在执行依据变更或普通编号缺少可信基线时保留实际运行结果，将覆盖标为待核对。历史报告沿用执行时的快照。执行器由测试平台单独提供。
 
 ## 0.9.2 · 从 Flutter 测试源码发现用例和断言
 
 2026-11-21
 
-- `test-flutter-integration` 增加 [测试平台源码关联规则](plugins/qa-testing-toolkit/skills/test-flutter-integration/references/platform-source-mapping.md)。在接入 `flutter_source` 的项目中，使用 `acm-case-<case_id>` 标签把 Flutter 测试代码关联到 JSON 测试用例。
+- `test-flutter-integration` 增加测试平台源码关联规则。在接入 `flutter_source` 的项目中，使用 `acm-case-<case_id>` 标签把 Flutter 测试代码关联到 JSON 测试用例。
 - 这一版用 `acmCheck` 引用 JSON 中显式标注的预期 ID，如 `[E01]`。执行器扫描生成清单，平台根据实际 Flutter 事件显示每项断言通过、失败或未执行。
 - 项目可从扫描结果导出记录。测试代码新增、改名或删除后重新扫描即可更新清单。
 
@@ -109,7 +122,7 @@
 - **重试和历史按当次证据展示。** 断言事件与原生测试实例关联，不同用例、平台和尝试独立统计。预期、关联实现或实质性映射变更后重新核对，历史记录使用当次冻结的解释。
 - **明确插件职责。** Flutter 技能负责脚本编写、调试、运行验证和原生证据。外部测试平台的执行器负责用例映射、调度和结果回传。
 
-验证通过 57 项仓库回归测试及 Flutter 技能结构校验。详细规则见[逐项断言与原生证据](plugins/qa-testing-toolkit/skills/test-flutter-integration/references/assertion-evidence.md)。
+验证通过 57 项仓库回归测试及 Flutter 技能结构校验。
 
 ## 0.9.0 · Flutter 集成测试与 Agent Case Manager 接入
 

@@ -1,7 +1,7 @@
 {
   "name": "qa-testing-toolkit",
   "version": "0.13.0",
-  "description": "需求与 UI 分析、测试计划、用例设计与评审、Flutter 原生集成测试、Excel 导出及飞书缺陷提交。",
+  "description": "需求与 UI 分析、测试计划、用例设计与评审、自动化测试开发与回归、Excel 导出及飞书缺陷提交。",
   "author": {
     "name": "Xu Minghong",
     "email": "xuminghong@miniscloud.com"
@@ -14,6 +14,8 @@
     "qa",
     "bug-submit",
     "test-execution",
+    "test-automation",
+    "patrol",
     "flutter",
     "integration-test"
   ],
@@ -21,7 +23,7 @@
   "interface": {
     "displayName": "QA Testing Toolkit",
     "shortDescription": "需求分析、测试设计、执行与缺陷提交工具集",
-    "longDescription": "支持 PRD 或 Figma/HTML 的测试设计、用例生成与评审、Excel 导出及飞书缺陷提交。Flutter 集成测试在源码工程中编写并运行 integration_test，以原生结果生成本地 HTML，MCP 按需辅助探索。通过界面黑盒执行已有用例的 Computer Use 技能处于开发验证阶段，暂未启用。",
+    "longDescription": "支持 PRD 或 Figma/HTML 的测试设计、用例生成与评审、Excel 导出及飞书缺陷提交。自动化测试支持编写、审查、重构、调试、运行及离线报告，提供 Dart、Flutter 和 Patrol 指南。通过界面黑盒执行已有用例的 Computer Use 技能处于开发验证阶段，暂未启用。",
     "developerName": "Xu Minghong",
     "category": "Productivity",
     "capabilities": [
@@ -34,7 +36,7 @@
       "基于需求生成可执行、可追溯的测试用例并检查格式与覆盖。",
       "评审测试用例，或将 JSON 测试用例导出为 Excel。",
       "使用 $test-bug-submit，查重后提交缺陷，同一问题优先补充评论并按实际状态重开。",
-      "使用 $test-flutter-integration 编写并运行 Flutter 真机 integration_test，按需用 MCP 定位，以原生结果生成 HTML 报告。"
+      "使用 $test-automation 为现有工程编写可单独运行的自动化测试，核对业务预期并按需生成本地报告。"
     ]
   }
 }

@@ -1,0 +1,33 @@
+{
+  "functional_point_id": "FP-001",
+  "title": "名称决定保存按钮状态",
+  "priority": "P1",
+  "case_type": "功能用例",
+  "platforms": [
+    "desktop",
+    "mobile"
+  ],
+  "destructive": false,
+  "tags": [
+    "核心流程"
+  ],
+  "backend_required": false,
+  "precondition": [
+    "草稿编辑器已就绪"
+  ],
+  "steps": [
+    {
+      "action": "新建草稿",
+      "expected": "名称为空\n保存按钮禁用"
+    },
+    {
+      "action": "输入旅行",
+      "expected": "名称显示旅行\n保存按钮可用"
+    },
+    {
+      "action": "清空名称",
+      "expected": "名称为空\n保存按钮再次禁用"
+    }
+  ],
+  "case_id": "TC-DRAFT-0001"
+}

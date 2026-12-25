@@ -1,0 +1,27 @@
+{
+  "title": "改名后重新打开仍保留新名称",
+  "priority": "P1",
+  "case_type": "功能用例",
+  "platforms": [
+    "mobile"
+  ],
+  "destructive": false,
+  "tags": [
+    "核心流程"
+  ],
+  "backend_required": false,
+  "precondition": [
+    "草稿编辑器已就绪"
+  ],
+  "steps": [
+    {
+      "action": "新建名称为初稿的草稿，保存并重开",
+      "expected": "名称为初稿"
+    },
+    {
+      "action": "修改名称为改名，保存并重开",
+      "expected": "名称为改名"
+    }
+  ],
+  "case_id": "TC-DRAFT-0002"
+}

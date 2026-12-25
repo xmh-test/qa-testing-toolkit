@@ -1,0 +1,83 @@
+{
+  "devices": [
+    {
+      "architecture": "arm64",
+      "deviceId": "host-deviceId",
+      "deviceName": "host-deviceName",
+      "modelName": "host-modelName",
+      "osBuildNumber": "host-osBuildNumber",
+      "osVersion": "27.3",
+      "platform": "macOS"
+    }
+  ],
+  "testNodes": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "name": "Test skipped",
+                      "nodeType": "Skip Message"
+                    }
+                  ],
+                  "duration": "0.0013s",
+                  "durationInSeconds": 0.0012929439544677734,
+                  "name": "testDiagnostic()",
+                  "nodeIdentifier": "DraftTests/testDiagnostic()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DraftHost/DraftHostTests/DraftTests/testDiagnostic",
+                  "nodeType": "Test Case",
+                  "result": "Skipped"
+                },
+                {
+                  "duration": "0.00036s",
+                  "durationInSeconds": 0.00036203861236572266,
+                  "name": "testEmpty()",
+                  "nodeIdentifier": "DraftTests/testEmpty()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DraftHost/DraftHostTests/DraftTests/testEmpty",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                },
+                {
+                  "children": [
+                    {
+                      "name": "Test skipped - 示例跳过",
+                      "nodeType": "Skip Message"
+                    }
+                  ],
+                  "duration": "0.00076s",
+                  "durationInSeconds": 0.000762939453125,
+                  "name": "testNotSelected()",
+                  "nodeIdentifier": "DraftTests/testNotSelected()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DraftHost/DraftHostTests/DraftTests/testNotSelected",
+                  "nodeType": "Test Case",
+                  "result": "Skipped"
+                }
+              ],
+              "name": "DraftTests",
+              "nodeIdentifierURL": "test://com.apple.xcode/DraftHost/DraftHostTests/DraftTests",
+              "nodeType": "Test Suite",
+              "result": "Passed"
+            }
+          ],
+          "name": "DraftHostTests",
+          "nodeIdentifierURL": "test://com.apple.xcode/DraftHost/DraftHostTests",
+          "nodeType": "Unit test bundle",
+          "result": "Passed"
+        }
+      ],
+      "name": "DraftHost",
+      "nodeType": "Test Plan",
+      "result": "Passed"
+    }
+  ],
+  "testPlanConfigurations": [
+    {
+      "configurationId": "1",
+      "configurationName": "Test Scheme Action"
+    }
+  ]
+}

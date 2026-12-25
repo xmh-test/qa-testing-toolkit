@@ -1,0 +1,85 @@
+{
+  "run": {
+    "id": "草稿 · 宿主证据",
+    "scope": "仅验证宿主 Widget 和选例，未覆盖设备",
+    "source": "隔离示例 · 本地文件",
+    "tools": "Flutter 3.47.8",
+    "time": "样例采集轮次"
+  },
+  "items": [
+    {
+      "project": "draft",
+      "framework": "Flutter",
+      "target": "宿主",
+      "entry": "test/empty_test.dart",
+      "name": "空名称禁用保存 (新建+)",
+      "module": "草稿"
+    },
+    {
+      "project": "draft",
+      "framework": "Flutter",
+      "target": "宿主",
+      "entry": "test/scenarios_test.dart",
+      "name": "单独启动 状态",
+      "module": "草稿"
+    },
+    {
+      "project": "draft",
+      "framework": "Flutter",
+      "target": "宿主",
+      "entry": "test/scenarios_test.dart",
+      "name": "单独启动 重开",
+      "module": "草稿"
+    },
+    {
+      "project": "draft",
+      "framework": "Flutter",
+      "target": "宿主",
+      "entry": "test/scenarios_test.dart",
+      "name": "单独启动 提示",
+      "module": "草稿"
+    }
+  ],
+  "batches": [
+    {
+      "project": "draft",
+      "framework": "Flutter",
+      "target": "宿主",
+      "format": "flutter",
+      "path": "empty.jsonl",
+      "time": "第 1 批",
+      "selected": [
+        {
+          "index": 0,
+          "seq": 1,
+          "cleanup": "not_required"
+        }
+      ]
+    },
+    {
+      "project": "draft",
+      "framework": "Flutter",
+      "target": "宿主",
+      "format": "flutter",
+      "path": "host.jsonl",
+      "time": "第 2 批",
+      "selected": [
+        {
+          "index": 1,
+          "seq": 1,
+          "cleanup": "not_required"
+        },
+        {
+          "index": 2,
+          "seq": 1,
+          "cleanup": "not_required"
+        },
+        {
+          "index": 3,
+          "seq": 1,
+          "cleanup": "not_required"
+        }
+      ]
+    }
+  ]
+}

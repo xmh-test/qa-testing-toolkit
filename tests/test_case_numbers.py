@@ -233,17 +233,12 @@ class NumberTests(unittest.TestCase):
 
     def test_S16_flutter_literal_tags_and_historical_attempts(self):
         import re
-        flutter = GEN.parents[1] / "test-flutter-integration"
-        guide = (flutter / "references/platform-source-mapping.md").read_text(encoding="utf-8")
-        dart = guide.split("```dart")[1].split("```")[0]
-        self.assertIn("acm-cases-path: test_cases/样例/回执/module.json", dart)
-        current, = re.findall(r"tags:\s*\['acm-case-([^']+)'\]", dart)
-        plan = generate(self.root, "样例", "回执", [draft(1)], module_code="RCP")
+        flutter = GEN.parents[1] / "test-automation"
+        dart = (Path(__file__).parent / "automation/draft/integration_test/draft_test.dart").read_text(encoding="utf-8")
+        current, = re.findall(r"'case-id-([^']+)'", dart)
+        plan = generate(self.root, "样例", "草稿", [draft(1)], module_code="DRAFT")
         self.assertEqual(plan["ids"], [current])
-        self.assertEqual(re.findall(r"acmCheck\('(E\d+)'", dart), ["E01", "E02"])
-        old = "TC-FP001-001"
-        self.assertNotIn("acm-case-" + old, guide)
-        ids = [old, current, "TC-RCP-10000"]
+        ids = ["TC-FP001-001", current, "TC-DRAFT-10000"]
         cases = [dict(case_id=cid, title="合成场景", module="回执") for cid in ids]
         attempts = [dict(case_id=cid, status="passed", started=True, platform="desktop",
                          description=f"证据{i}") for i,cid in enumerate(ids)]

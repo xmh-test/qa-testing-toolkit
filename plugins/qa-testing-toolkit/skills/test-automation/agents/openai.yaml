@@ -1,0 +1,4 @@
+interface:
+  display_name: "自动化测试"
+  short_description: "编写、审查和精确运行原生自动化测试，诊断失败并核对本地回归证据"
+  default_prompt: "使用 $test-automation 根据现有工程和业务依据编写可复跑的原生测试，说明验证范围和实际结果。"
