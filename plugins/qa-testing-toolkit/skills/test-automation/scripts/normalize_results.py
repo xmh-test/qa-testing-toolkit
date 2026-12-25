@@ -4,10 +4,12 @@ import argparse
 from collections import defaultdict
 from hashlib import sha256
 import json
+from mmap import ACCESS_READ, mmap
 import os
 from pathlib import Path
 import re
 import tempfile
+from zlib import crc32
 
 RESULTS = {'passed', 'failed', 'skipped', 'interrupted', 'blocked'}
 AVAILABILITY = {'not_run', 'not_implemented', 'not_applicable', 'unknown'}
@@ -15,8 +17,8 @@ CLEANUP = {'done', 'not_required', 'failed', 'unknown'}
 MODES = {'automated', 'host_assisted', 'manual_assisted'}
 CONTEXT = ('project', 'framework', 'target')
 IDENTITY = CONTEXT + ('entry', 'name', 'variant')
-NOTES = ('phase', 'category', 'description', 'expected', 'actual', 'manual_steps',
-         'explanation_source', 'source', 'tools', 'pending')
+NOTES = ('phase', 'category', 'description', 'expected', 'actual',
+         'explanation_source', 'source', 'tools')
 KINDS = {'native', 'log', 'screenshot', 'video', 'attachment'}
 
 
@@ -84,6 +86,54 @@ def write_new(path, text):
     return path
 
 
+def png_complete(buf):
+    """核对 PNG 块边界和校验码，不能用文件头代替实际图像。"""
+    if buf[:8] != b'\x89PNG\r\n\x1a\n':
+        return False
+    offset = 8
+    image = False
+    while offset + 12 <= len(buf):
+        size = int.from_bytes(buf[offset:offset+4], 'big')
+        kind = buf[offset+4:offset+8]
+        end = offset + size + 8
+        if end + 4 > len(buf) or crc32(buf[offset+4:end]) != int.from_bytes(buf[end:end+4], 'big'):
+            return False
+        if offset == 8:
+            if kind != b'IHDR' or size != 13 or not all(buf[i:i+4] != bytes(4) for i in (16, 20)):
+                return False
+        elif kind == b'IDAT' and size:
+            image = True
+        elif kind == b'IEND':
+            return image and not size and end + 4 == len(buf)
+        offset = end + 4
+    return False
+
+
+def jpeg_complete(buf):
+    """核对帧头、扫描头、至少一个压缩字节及结束标记，不解码像素。"""
+    if buf[:2] != b'\xff\xd8' or buf[-2:] != b'\xff\xd9':
+        return False
+    offset = 2
+    frame = False
+    while offset + 4 <= len(buf):
+        if buf[offset] != 0xff:
+            return False
+        marker = buf[offset+1]
+        if marker == 0xff:
+            offset += 1
+            continue
+        size = int.from_bytes(buf[offset+2:offset+4], 'big')
+        end = offset + size + 2
+        if size < 2 or end >= len(buf)-2:
+            return False
+        if 0xc0 <= marker <= 0xcf and marker not in (0xc4, 0xc8, 0xcc):
+            frame = size >= 11 and size == 8 + 3 * buf[offset+9]
+        if marker == 0xda:
+            return frame and size >= 8 and size == 6 + 2 * buf[offset+4]
+        offset = end
+    return False
+
+
 def files(data, root):
     problems = {}
     for art in data['artifacts']:
@@ -96,15 +146,32 @@ def files(data, root):
             reason = '文件缺失'
         elif not path.stat().st_size:
             reason = '空文件'
+        elif art.get('required') and not art.get('sha256'):
+            reason = '必需附件缺少采集时的文件摘要'
         elif art.get('sha256') and digest(path) != art['sha256']:
             reason = '文件校验失败'
         elif art['kind'] == 'screenshot':
-            with path.open('rb') as fp:
-                if not fp.read(8).startswith((b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff')):
-                    reason = '图片格式损坏'
+            with path.open('rb') as fp, mmap(fp.fileno(), 0, access=ACCESS_READ) as buf:
+                complete = png_complete if path.suffix.lower() == '.png' else jpeg_complete
+                if not complete(buf):
+                    reason = '图片格式损坏或截断'
         if reason:
             problems[art['key']] = reason + ' · ' + name
     return problems
+
+
+def unresolved(data):
+    # 早期转换可能已丢失容器错误、清理冲突或重复登记，不能从已合并的摘要反推原始事实。
+    problems = list(data.get('diagnostics', []))
+    for art in data['artifacts']:
+        if art['kind'] != 'native':
+            continue
+        if 'diagnostics' not in art:
+            problems.append(art['path'] + ' · 旧摘要缺少批次核验记录，请使用原始证据重新转换')
+        else:
+            require(isinstance(art['diagnostics'], list), '批次核验记录格式不正确')
+            problems.extend(art['path']+' · '+msg for msg in art['diagnostics'])
+    return list(dict.fromkeys(problems))
 
 
 def validate(data):
@@ -118,6 +185,8 @@ def validate(data):
         unique([row['key'] for row in data[field]], field + ' 键')
     for case in data['cases']:
         need(case, 'case_id', 'source', 'title')
+        require(case['key'] == local_key('c', case['source'], case['case_id']),
+                '业务来源或编号与归属键不符 ' + case['case_id'])
         if case.get('commit') is not None:
             require(re.fullmatch(r'[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?', case['commit']), '业务版本不完整')
     unique([(c['source'], c['case_id']) for c in data['cases']], '业务用例')
@@ -139,6 +208,7 @@ def validate(data):
     for art in arts.values():
         need(art, 'kind', 'path')
         require(art['kind'] in KINDS, '未知证据类型')
+        require(type(art.get('required', False)) is bool, '附件必需标记须为布尔值')
         if 'sha256' in art:
             require(re.fullmatch('[0-9a-f]{64}', art['sha256']), '无效证据摘要')
     history = defaultdict(list)
@@ -161,6 +231,12 @@ def validate(data):
             require(a.get('error') or a.get('description'), '缺少失败或中断说明')
         if a['mode'] == 'manual_assisted':
             require(a.get('manual_steps'), '未说明人工辅助步骤')
+        if 'recovery' in a:
+            proof = a['recovery']
+            need(proof, 'time', 'description', 'evidence')
+            require(a['cleanup'] in ('failed', 'unknown'), '无待核实的清理记录')
+            require(proof['evidence'] in arts and arts[proof['evidence']]['kind'] != 'native',
+                    '恢复凭据须为单独登记的附件')
         require(isinstance(a['artifacts'], list) and all(ref in arts for ref in a['artifacts']), '尝试引用未知附件')
         unique(a['artifacts'], '尝试内附件')
         for ref in a['artifacts']:
@@ -196,7 +272,8 @@ def validate(data):
 
 
 def flutter(path, batch, notices):
-    suites, tests, errors, done = {}, {}, defaultdict(list), {}
+    suites, tests, done = {}, {}, {}
+    errors, output = defaultdict(list), defaultdict(list)
     ended = None
     began = False
     with path.open(encoding='utf-8') as stream:
@@ -227,8 +304,8 @@ def flutter(path, batch, notices):
                     done[tid] = event
                 elif kind == 'error':
                     errors[tid].append(event['error'] + '\n' + event.get('stackTrace', ''))
-                elif event.get('messageType') not in ('skip', 'debug'):
-                    errors[tid].append(event['message'])
+                else:
+                    output[tid].append(event['message'])
             elif kind == 'done':
                 ended = event['success']
             elif kind not in ('group', 'allSuites', 'debug', 'message'):
@@ -244,7 +321,7 @@ def flutter(path, batch, notices):
         outcome = finish.get('result')
         error = '\n'.join(errors[tid])
         if finish.get('hidden') is True or (name == 'loading '+entry and not test.get('groupIDs')):
-            if outcome != 'success':
+            if outcome != 'success' or errors[tid]:
                 notices.append('加载或生命周期异常 ' + name + ' ' + error)
             continue
         if root and entry.startswith(root+'/'):
@@ -258,7 +335,13 @@ def flutter(path, batch, notices):
             error = error or test.get('metadata', {}).get('skipReason') or ''
         elif status == 'interrupted':
             error = error or '登记后缺少可信终态'
-        row = dict(name=name, entry=entry, status=status, error=error if status != 'passed' else '')
+        if errors[tid] and status != 'failed':
+            notices.append('原生错误与测试终态不符 ' + name + ' · ' + status)
+        if finish.get('skipped') is True and outcome != 'success':
+            notices.append('跳过标识与测试终态不符 ' + name + ' · ' + str(outcome))
+        row = dict(name=name, entry=entry, status=status, error=error)
+        if output[tid]:
+            row['output'] = '\n'.join(output[tid])
         if status == 'failed':
             # 仅提取标准断言的成对行。原始错误（包括清理错误）始终完整保留。
             diff = re.search(r'(?m)^Expected: (.+)\n[ \t]*Actual: (.+)$', error)
@@ -272,29 +355,57 @@ def flutter(path, batch, notices):
     return rows
 
 
-def xctest(path, batch):
+def xctest(path, batch, notices):
     data = read(path)
     device, = data['devices']
     require(device['deviceId'] == batch.get('native_device', batch['target']), '原生设备与目标不符')
     require(len(data.get('testPlanConfigurations', [])) <= 1, '多配置证据须先分别导出')
     rows = []
 
-    def walk(nodes, bundle=None):
-        for node in nodes:
-            kind = node['nodeType']
-            if kind == 'Test Case':
-                status = {'Passed': 'passed', 'Failed': 'failed', 'Skipped': 'skipped'}.get(node['result'])
-                require(status, '未知 XCTest 结果 ' + node['result'])
-                messages = []
-                for child in node.get('children', []):
-                    require(child['nodeType'] in ('Failure Message', 'Skip Message'), '无法归属子节点或内置重试')
-                    messages.append(child['name'])
-                rows.append(dict(entry=bundle, name=node['nodeIdentifier'], status=status,
-                                 error='\n'.join(messages)))
-            else:
-                walk(node.get('children', []), node['name'] if kind.lower().endswith('test bundle') else bundle)
+    def walk(node, bundle=None):
+        kind = node['nodeType']
+        name = node.get('name', kind)
+        outcome = node.get('result')
+        children = node.get('children', [])
+        if kind == 'Test Case':
+            status = {'Passed': 'passed', 'Failed': 'failed', 'Skipped': 'skipped'}.get(outcome, 'interrupted')
+            messages = []
+            for child in children:
+                detail = child['nodeType']
+                require(detail in ('Failure Message', 'Skip Message'), '无法归属子节点或内置重试')
+                messages.append(child['name'])
+                if status != ('failed' if detail == 'Failure Message' else 'skipped'):
+                    notices.append('XCTest 消息与测试终态不符 ' + name + ' · ' + detail)
+            if status == 'interrupted':
+                messages.append('XCTest 缺少可信终态 ' + str(outcome))
+                notices.append(name + ' · ' + messages[-1])
+            rows.append(dict(entry=bundle, name=node['nodeIdentifier'], status=status,
+                             error='\n'.join(messages)))
+            return {status}
+        if kind in ('Failure Message', 'Skip Message'):
+            notices.append('XCTest 容器消息 ' + kind + ' · ' + name)
+            return set()
 
-    walk(data['testNodes'])
+        if kind.lower().endswith('test bundle'):
+            bundle = name
+        # 必须走完所有子树。由单条失败向上传播的 Failed 不额外阻断后续有效复跑。
+        states = set()
+        for child in children:
+            states.update(walk(child, bundle))
+        if outcome == 'Failed' and 'failed' not in states:
+            notices.append('XCTest 容器失败，无法归属到单条测试 ' + name)
+        elif outcome == 'Passed' and 'failed' in states:
+            notices.append('XCTest 容器通过与子项失败冲突 ' + name)
+        elif outcome == 'Skipped' and states - {'skipped'}:
+            notices.append('XCTest 容器跳过与已执行子项冲突 ' + name)
+        elif outcome not in ('Passed', 'Failed', 'Skipped'):
+            notices.append('XCTest 容器缺少可信终态 ' + name + ' · ' + str(outcome))
+        return states
+
+    if not any(n['nodeType'] == 'Test Plan' for n in data['testNodes']):
+        notices.append('XCTest 缺少测试计划节点')
+    for node in data['testNodes']:
+        walk(node)
     return rows
 
 
@@ -303,7 +414,7 @@ def native(path, batch, notices):
     if kind == 'flutter':
         return flutter(path, batch, notices)
     if kind == 'xctest':
-        return xctest(path, batch)
+        return xctest(path, batch, notices)
     require(kind == 'structured', '未知原生格式')
     doc = read(path)
     require(all(doc[k] == batch[k] for k in CONTEXT), '结构化结果来源与本批不符')
@@ -344,6 +455,36 @@ def redact(value, secrets):
     return value
 
 
+def conditions(result, batch, pick):
+    """不同来源只能补充事实。失败、未确认和人工动作不得被其他来源的默认值覆盖。"""
+    sources = [('原生', result), ('批次', batch), ('选择项', pick)]
+    clean = {label: row['cleanup'] for label, row in sources if 'cleanup' in row}
+    modes = {row['mode'] for _, row in sources if 'mode' in row}
+    require(set(clean.values()) <= CLEANUP and modes <= MODES, '未知清理或辅助方式')
+    facts = set(clean.values())
+    if 'failed' in facts:
+        cleanup = 'failed'
+    elif len(facts) == 1:
+        cleanup = next(iter(facts))
+    else:
+        cleanup = 'unknown'
+    steps = []
+    for _, row in sources:
+        value = row.get('manual_steps')
+        if value:
+            require(isinstance(value, (str, list)), '人工辅助步骤格式错误')
+            steps.extend(value if isinstance(value, list) else [value])
+    mode = 'host_assisted' if 'host_assisted' in modes else 'automated'
+    info = dict(cleanup=cleanup, mode=mode)
+    if steps or 'manual_assisted' in modes:
+        info.update(mode='manual_assisted', manual_steps=steps)
+    if any(row.get('pending') for _, row in sources):
+        info['pending'] = True
+    if len(facts) > 1:
+        info['cleanup_sources'] = clean
+    return info
+
+
 def normalize(index, root):
     data = dict(schema_version=2, run=index['run'], items=[], cases=[], attempts=[],
                 artifacts=[], issues=[], diagnostics=list(index.get('diagnostics', [])))
@@ -351,15 +492,13 @@ def normalize(index, root):
 
     def attach(path, kind, **meta):
         location = safe_file(root, path)
-        if path in artifacts:
-            require(kind != 'native' and artifacts[path]['kind'] == kind, '重复批次或冲突类型 ' + path)
-        else:
-            art = dict(key=local_key('f', path), kind=kind, path=path, **meta)
-            if location.is_file():
-                art['sha256'] = digest(location)
-            data['artifacts'].append(art)
-            artifacts[path] = art
-        return artifacts[path]['key']
+        require(path not in artifacts, '重复登记附件或批次 ' + path)
+        art = dict(key=local_key('f', path), kind=kind, path=path, **meta)
+        if location.is_file():
+            art['sha256'] = digest(location)
+        data['artifacts'].append(art)
+        artifacts[path] = art
+        return art['key']
 
     for c in index.get('cases', []):
         data['cases'].append(dict(c, key=local_key('c', c['source'], c['case_id'])))
@@ -407,7 +546,7 @@ def normalize(index, root):
                 require(digest(path) == artifacts[name]['sha256'], '读取时原生文件已改变')
             else:
                 notices.append('缺失原生文件')
-            data['diagnostics'].extend(name+' · '+x for x in notices)
+            artifacts[name]['diagnostics'] = notices
 
         for pair, (item, pick) in selected.items():
             rows = by_name[pair]
@@ -415,7 +554,7 @@ def normalize(index, root):
                 result = dict(status='blocked', error=batch['reason'], started=False)
             elif len(rows) != 1:
                 reason = ('缺少测试终态' if not rows else '重复测试名称') + ' · ' + ' / '.join(pair)
-                data['diagnostics'].append(name+' · '+reason)
+                notices.append(reason)
                 result = dict(status='interrupted', error=reason)
             else:
                 result = rows[0]
@@ -429,7 +568,15 @@ def normalize(index, root):
             evidence = refs + [artifacts[p]['key'] for p in pick.get('artifacts', [])]
             attempt = dict(item=item['key'], seq=pick['seq'], status=status, started=started,
                            error=result.get('error', ''), time=batch['time'], artifacts=evidence,
-                           cleanup=pick.get('cleanup', 'unknown'), mode=pick.get('mode', 'automated'))
+                           **conditions(result, batch, pick))
+            if 'recovery' in pick:
+                proof = pick['recovery']
+                need(proof, 'time', 'description', 'evidence')
+                require(proof['evidence'] in artifacts, '恢复凭据未登记')
+                attempt['recovery'] = dict(time=proof['time'], description=proof['description'],
+                                           evidence=artifacts[proof['evidence']]['key'])
+            if result.get('output'):
+                attempt['output'] = result['output']
             for field in NOTES:
                 if field in pick or field in batch or field in result:
                     attempt[field] = pick.get(field, batch.get(field, result.get(field)))
@@ -443,6 +590,7 @@ def normalize(index, root):
             data['attempts'].append(attempt)
     for issue in index.get('issues', []):
         data['issues'].append(dict(issue, evidence=[artifacts[p]['key'] for p in issue['evidence']]))
+    data['diagnostics'] = unresolved(data)
     secrets = index.get('redact', [])
     require(isinstance(secrets, list) and all(isinstance(v, str) and v for v in secrets), '脱敏值须为非空文本数组')
     data = redact(data, secrets)

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from normalize_results import files, pairs, report_path, require, safe_file
+from normalize_results import files, pairs, report_path, require, safe_file, unresolved
 from render_html import page
 
 
@@ -45,7 +45,8 @@ def check(path):
     parser.close()
     require(parser.data is not None, '缺少嵌入结果，请用原摘要重建')
     errors = list(files(parser.data, path.parent).values())
-    errors.extend(parser.data.get('diagnostics', []) if 'legacy_issues' not in parser.data else [])
+    if 'legacy_issues' not in parser.data:
+        errors.extend(unresolved(parser.data))
     for href in parser.links:
         url = urlsplit(href)
         require(not (url.scheme or url.netloc or url.query or url.fragment), '非法链接 ' + href)

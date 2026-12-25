@@ -99,7 +99,7 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 同一模块默认维护一套当前用例产物，使用稳定文件名并沿用已确认的 JSON 和关联总结。接入平台时按项目和模块目录确定唯一入口，遇到其他用例入口时停止并核对。另存、归档或分批按用户明确要求处理。
 
-生成与更新默认在本地完成。用户要求 Git 操作时，按需读取 [Git 与项目接入](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)。用户明确要求查看或处理评论时另读 [评审反馈处理](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。从 [用例生成技能目录](plugins/qa-testing-toolkit/skills/test-case-generator/SKILL.md) 按任务选择以下五个命令。另有四个内部模块，分别负责 V4 读取、编号规则、设计一致性和总结。
+生成与更新默认在本地完成。接入 Agent Case Manager 或用户要求 Git 操作时，按需读取 [Git 与项目接入](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)。用户明确要求查看或处理评论时另读 [评审反馈处理](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。从 [用例生成技能目录](plugins/qa-testing-toolkit/skills/test-case-generator/SKILL.md) 按任务选择以下五个命令。另有四个内部模块，分别负责 V4 读取、编号规则、设计一致性和总结。
 
 ```sh
 python3 scripts/check_project.py --scan --root "$ROOT"

@@ -6,12 +6,12 @@ import json
 from urllib.parse import quote
 
 from normalize_results import (cli, files, local_key, read, redact, report_path, require,
-                               unique, validate, write_new)
+                               unique, unresolved, validate, write_new)
 
 
 STATUS = dict(passed='通过', failed='失败', interrupted='中断', skipped='跳过', blocked='阻塞',
               unknown='待核实', not_run='未执行', not_implemented='未实现', not_applicable='不适用')
-CLEAN = dict(done='已完成', failed='清理失败，验收待处理', not_required='无需清理', unknown='清理待核实')
+CLEAN = dict(done='已完成', failed='清理失败', not_required='无需清理', unknown='清理待核实')
 MODE = dict(automated='自动', host_assisted='宿主辅助', manual_assisted='人工辅助')
 MISSING = '历史未记录'
 
@@ -29,7 +29,7 @@ def historical(old):
     keys = {}
     histories = defaultdict(int)
     for c in old['cases']:
-        case = dict(c, key=c['case_id'], source=MISSING)
+        case = dict(c, key=local_key('c', MISSING, c['case_id']), source=MISSING)
         data['cases'].append(case)
         for platform in platforms:
             availability = c.get('availability', {}).get(platform, 'not_implemented')
@@ -40,7 +40,7 @@ def historical(old):
                 reason = '环境前置阻塞 ' + str(reason)
                 availability = 'unknown'
             key = local_key('legacy', c['case_id'], platform)
-            item = dict(key=key, case=c['case_id'], module=c.get('module'), name=c['case_id'],
+            item = dict(key=key, case=case['key'], module=c.get('module'), name=c['case_id'],
                         entry=MISSING, project=MISSING, framework=MISSING, target=platform,
                         device=MISSING, reason=reason or MISSING,
                         availability='not_run' if availability == 'covered' else availability)
@@ -79,12 +79,17 @@ def analyze(data, root):
         limits = []
         if item['availability'] == 'unknown' or case.get('pending') or last.get('pending') or item.get('pending'):
             limits.append('业务依据或适用性待核实')
-        if last.get('mode') == 'manual_assisted':
+        if status == 'passed' and last.get('error'):
+            limits.append('原生通过与错误信息冲突')
+        if last.get('mode') == 'manual_assisted' or last.get('manual_steps'):
             limits.append('需人工补做或确认')
-        if last and last['cleanup'] in ('failed', 'unknown'):
-            limits.append(CLEAN[last['cleanup']])
+        for previous in history:
+            if previous['cleanup'] in ('failed', 'unknown'):
+                ref = previous.get('recovery', {}).get('evidence')
+                if not ref or ref in errors or not arts[ref].get('sha256'):
+                    limits.append(f"第 {previous['seq']} 次{CLEAN[previous['cleanup']]}，验收待处理")
         if status == 'passed' and not any(arts[r]['kind'] == 'native' and arts[r].get('sha256')
-                                          and arts[r].get('matches') and r not in errors
+                                          and arts[r].get('matches') and 'diagnostics' in arts[r] and r not in errors
                                           for r in refs):
             limits.append('缺少可信原生证据')
         if any(r in errors and arts[r].get('required') for r in refs):
@@ -174,7 +179,7 @@ update();
 def page(data, root):
     rows, history, errors = analyze(data, root)
     run = data['run']
-    diagnostics = data.get('diagnostics', [])
+    diagnostics = unresolved(data)
     arts = {a['key']: a for a in data['artifacts']}
     defs = {c['key']: c for c in data['cases']}
     missing_required = any(arts[k].get('required') for k in errors)
@@ -190,11 +195,18 @@ def page(data, root):
 
     def show_attempt(a):
         start = {True: '已启动', False: '未启动', None: '启动未知'}[a['started']]
-        line = ' · '.join([f"第 {a['seq']} 次", STATUS[a['status']], start, MODE[a['mode']], CLEAN[a['cleanup']]])
+        mode = 'manual_assisted' if a.get('manual_steps') else a['mode']
+        line = ' · '.join([f"第 {a['seq']} 次", STATUS[a['status']], start, MODE[mode], CLEAN[a['cleanup']]])
         detail = fields(a, dict(run_id='轮次', time='时间', source='源码', tools='工具', phase='阶段',
-                                expected='预期', actual='实际', error='原生信息或中断原因', category='问题分类',
+                                expected='预期', actual='实际', error='原生信息或中断原因',
+                                output='原生输出', category='问题分类', cleanup_sources='清理状态冲突',
                                 description='研判与说明', explanation_source='说明来源', manual_steps='辅助步骤'))
-        return '<article><strong>'+line+'</strong><dl>'+detail+'</dl>'+''.join(map(link, a['artifacts']))+'</article>'
+        links = ''.join(map(link, a['artifacts']))
+        if 'recovery' in a:
+            proof = a['recovery']
+            detail += fields(proof, dict(time='恢复核验时间', description='恢复核验记录'))
+            links += link(proof['evidence'])
+        return '<article><strong>'+line+'</strong><dl>'+detail+'</dl>'+links+'</article>'
 
     parts = ['<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width,initial-scale=1">',

@@ -329,6 +329,204 @@ q.value='无匹配'; update(); console.log(out.textContent);
         with self.assertRaisesRegex(ValueError, '未知附件'):
             validate(data)
 
+    def accepted(self, data):
+        html = page(data, self.run_dir)
+        return '本轮待验项全部通过' in html
+
+    def single_xctest(self):
+        batch = self.probe('xctest', 'host-native.json', 'DraftHostTests',
+                           ['DraftTests/testEmpty()'], 'host-deviceId')
+        raw = read(self.run_dir / batch['path'])
+        plan = raw['testNodes'][0]
+        suite = plan['children'][0]['children'][0]
+        suite['children'] = [n for n in suite['children'] if n['name'] == 'testEmpty()']
+        self.write(batch['path'], raw)
+        return batch, raw, plan, suite
+
+    def test_R1_xctest_container_and_message_conflicts(self):
+        batch, raw, plan, suite = self.single_xctest()
+        self.assertTrue(self.accepted(normalize(self.index, self.run_dir)))
+        for node in [plan, plan['children'][0], suite]:
+            for value in ['Failed', 'Unfinished', None]:
+                with self.subTest(node=node['nodeType'], result=value):
+                    if value is None:
+                        del node['result']
+                    else:
+                        node['result'] = value
+                    self.write(batch['path'], raw)
+                    data = normalize(self.index, self.run_dir)
+                    self.assertFalse(self.accepted(data))
+                    self.assertEqual(data['attempts'][0]['status'], 'passed')
+                    self.assertIn(node['name'], str(data['diagnostics']))
+            node['result'] = 'Passed'
+        plan['children'].append(dict(nodeType='Failure Message', name='结束阶段异常'))
+        self.write(batch['path'], raw)
+        data = normalize(self.index, self.run_dir)
+        self.assertFalse(self.accepted(data))
+        self.assertIn('结束阶段异常', self.cli('check_report', self.render(data), ok=False))
+
+    def test_R1_normal_failure_propagation_allows_clean_retry(self):
+        batch, raw, plan, suite = self.single_xctest()
+        retry = copy.deepcopy(batch)
+        retry.update(path='retry.json')
+        retry['selected'][0]['seq'] = 2
+        self.write(retry['path'], raw)
+        self.index['batches'].append(retry)
+        case = suite['children'][0]
+        for node in [plan, plan['children'][0], suite, case]:
+            node['result'] = 'Failed'
+        case['children'] = [dict(nodeType='Failure Message', name='第一次断言失败')]
+        self.write(batch['path'], raw)
+        data = normalize(self.index, self.run_dir)
+        self.assertEqual(data['diagnostics'], [])
+        self.assertTrue(self.accepted(data))
+        self.assertIn('第一次断言失败', data['attempts'][0]['error'])
+        self.assertIn('复跑通过', page(data, self.run_dir))
+        plan['result'] = 'Passed'
+        self.write(batch['path'], raw)
+        self.assertFalse(self.accepted(normalize(self.index, self.run_dir)))
+
+    def test_R1_flutter_error_is_not_print(self):
+        path = self.run_dir / 'empty.jsonl'
+        events = [json.loads(s) for s in path.read_text().splitlines() if s]
+        tid = events[-2]['testID']
+
+        def with_event(**fields):
+            rows = events[:-2] + [dict(testID=tid, **fields)] + events[-2:]
+            path.write_text('\n'.join(json.dumps(row) for row in rows))
+            return normalize(self.index, self.run_dir)
+
+        ordinary = with_event(type='print', message='error 只是原样输出')
+        self.assertTrue(self.accepted(ordinary))
+        self.assertIn('只是原样输出', ordinary['attempts'][0]['output'])
+        self.assertFalse(ordinary['attempts'][0]['error'])
+        error = with_event(type='error', error='冲突的断言', stackTrace='example.dart')
+        self.assertEqual(error['attempts'][0]['status'], 'passed')
+        self.assertIn('冲突的断言\nexample.dart', error['attempts'][0]['error'])
+        self.assertFalse(self.accepted(error))
+        self.assertFalse(analyze(error, self.run_dir)[0][0]['ok'])
+        self.cli('check_report', self.render(error), ok=False)
+
+    def test_R2_manual_and_structured_facts_cannot_be_erased(self):
+        self.matrix(2)
+        batch = self.index['batches'][0]
+        pick = batch['selected'][0]
+        path = self.run_dir / batch['path']
+        raw = read(path)
+        pick.update(manual_steps=['手工执行'])
+        data = normalize(self.index, self.run_dir)
+        self.assertFalse(self.accepted(data))
+        self.assertEqual(data['attempts'][0]['mode'], 'manual_assisted')
+        pick.update(manual_steps=[], mode='automated', cleanup='not_required', pending=False)
+        for facts in (dict(manual_steps=['手工操作']), dict(cleanup='failed'),
+                      dict(cleanup='unknown'), dict(pending=True)):
+            with self.subTest(facts=facts):
+                self.write(path.name, dict(raw, results=[dict(raw['results'][0], **facts)]))
+                data = normalize(self.index, self.run_dir)
+                self.assertFalse(self.accepted(data))
+                if 'cleanup' in facts:
+                    self.assertEqual(data['attempts'][0]['cleanup'], facts['cleanup'])
+                    self.assertIn('清理状态冲突', page(data, self.run_dir))
+        self.write(path.name, raw)
+        self.assertTrue(self.accepted(normalize(self.index, self.run_dir)))
+
+    def test_R2_recovery_must_cover_the_original_attempt(self):
+        self.matrix(2)
+        first, retry = [b['selected'][0] for b in self.index['batches'][2:4]]
+        retry['cleanup'] = 'not_required'
+        for previous in ['failed', 'unknown']:
+            first['cleanup'] = previous
+            unresolved = normalize(self.index, self.run_dir)
+            self.assertFalse(self.accepted(unresolved))
+            self.assertIn('第 1 次清理', page(unresolved, self.run_dir))
+            self.assertTrue(analyze(unresolved, self.run_dir)[0][2]['retry'])
+        first['cleanup'] = 'failed'
+        proof = self.run_dir / '恢复核验.txt'
+        first['recovery'] = dict(time='补查时', description='回读原对象，确认已清理', evidence=proof.name)
+        with self.assertRaisesRegex(ValueError, '未登记'):
+            normalize(self.index, self.run_dir)
+        self.index['artifacts'] = [dict(kind='log', path=proof.name)]
+        self.assertFalse(self.accepted(normalize(self.index, self.run_dir)))
+        proof.write_text('原对象已释放')
+        data = normalize(self.index, self.run_dir)
+        self.assertTrue(self.accepted(data))
+        self.assertEqual(data['attempts'][2]['cleanup'], 'failed')
+        report = self.render(data)
+        self.cli('check_report', report)
+        self.assertIn('回读原对象', report.read_text())
+        proof.write_text('附件已被替换')
+        self.assertFalse(self.accepted(data))
+        self.cli('check_report', report, ok=False)
+        proof.unlink()
+        self.assertFalse(self.accepted(data))
+
+    def test_R3_duplicate_declaration_and_shared_references(self):
+        artifact = dict(path='shared.log', kind='log', required=False)
+        self.index['artifacts'] = [artifact, dict(artifact, required=True)]
+        with self.assertRaisesRegex(ValueError, '重复登记'):
+            normalize(self.index, self.run_dir)
+        self.index['artifacts'] = [self.index['artifacts'][1]]
+        for batch in self.index['batches']:
+            batch['selected'][0]['artifacts'] = [artifact['path']]
+        self.assertFalse(self.accepted(normalize(self.index, self.run_dir)))
+        (self.run_dir / artifact['path']).write_text('共享')
+        data = normalize(self.index, self.run_dir)
+        self.assertTrue(self.accepted(data))
+        self.cli('check_report', self.render(data))
+
+    def test_R3_png_and_jpeg_headers_are_not_images(self):
+        from base64 import b64decode
+
+        png = b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+        # 单分量灰度 JPEG，常量量化表，直流零和交流结束符均只用一个码字。
+        jpeg = (b'\xff\xd8\xff\xdb\x00\x43\x00' + bytes([1])*64 +
+                b'\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00' +
+                b'\xff\xc4\x00\x26' + b''.join(bytes([k, 1])+bytes(16) for k in (0, 16)) +
+                b'\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x3f\xff\xd9')
+        for suffix, body in [('png', png), ('jpg', jpeg), ('jpeg', jpeg)]:
+            image = self.run_dir / ('图.'+suffix)
+            art = dict(path=image.name, kind='screenshot', required=True)
+            self.index['artifacts'] = [art]
+            self.index['batches'][0]['selected'][0]['artifacts'] = [image.name]
+            image.write_bytes(body)
+            self.assertTrue(self.accepted(normalize(self.index, self.run_dir)))
+            for truncated in [body[:8], body[:-1]]:
+                image.write_bytes(truncated)
+                data = normalize(self.index, self.run_dir)
+                self.assertFalse(self.accepted(data))
+                self.assertIn('截断', page(data, self.run_dir))
+            art['required'] = False
+            optional = normalize(self.index, self.run_dir)
+            self.assertTrue(self.accepted(optional))
+            self.cli('check_report', self.render(optional, suffix+'.html'), ok=False)
+
+    def test_R1_earlier_summary_cannot_reconstruct_lost_native_facts(self):
+        data = normalize(self.index, self.run_dir)
+        self.assertTrue(self.accepted(data))
+        data['artifacts'][0].pop('diagnostics')
+        self.assertFalse(self.accepted(data))
+        report = self.render(data)
+        self.assertIn('使用原始证据重新转换', self.cli('check_report', report, ok=False))
+        data['artifacts'][0]['diagnostics'] = ['容器错误']
+        self.assertFalse(self.accepted(data))
+        self.assertIn('容器错误', page(data, self.run_dir))
+
+    def test_R4_changed_business_identity_rejected_at_render_and_check(self):
+        data = self.matrix(2)
+        report = self.render(data)
+        html = report.read_text()
+        for field in ('case_id', 'source'):
+            changed = copy.deepcopy(data)
+            changed['cases'][0][field] = '变更后的身份'
+            with self.assertRaisesRegex(ValueError, '业务来源或编号'):
+                validate(changed)
+            self.render(changed, field+'.html', ok=False)
+            original = json.dumps(data['cases'][0], ensure_ascii=False)
+            updated = json.dumps(changed['cases'][0], ensure_ascii=False)
+            self.assertIn(original, html)
+            report.write_text(html.replace(original, updated, 1))
+            self.assertIn('业务来源或编号', self.cli('check_report', report, ok=False))
+
     def test_A14_legacy_history_is_display_only(self):
         legacy = dict(schema_version=1, platforms=['桌面', '手机'], cases=[dict(case_id='Q', title='同名')],
                       attempts=[dict(case_id='Q', platform='手机', started=True, status='passed', description='手机结果')])
