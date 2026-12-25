@@ -92,6 +92,10 @@ def analyze(data, root):
                                           and arts[r].get('matches') and 'diagnostics' in arts[r] and r not in errors
                                           for r in refs):
             limits.append('缺少可信原生证据')
+        for ref in refs:
+            evidence = arts[ref]
+            if evidence['kind'] == 'native' and evidence.get('diagnostics'):
+                limits.append('当前原生批次有未解决的诊断，验收待处理 · ' + evidence['path'])
         if any(r in errors and arts[r].get('required') for r in refs):
             limits.append('必需附件不可用')
         if data.get('run', {}).get('pending'):

@@ -164,9 +164,7 @@ class Reports(unittest.TestCase):
             self.assertEqual(len(histories[data['items'][2]['key']]), n)
             self.cli('check_report', self.render(data, f'round{n}.html'))
 
-    @unittest.skipUnless(shutil.which('node'), '可选的离线筛选脚本检查需要 Node')
-    def test_A12_filter_script(self):
-        rows, _, _ = analyze(self.matrix(3), self.run_dir)
+    def filter_counts(self, rows):
         script = """
 const input=JSON.parse(require('fs').readFileSync(0,'utf8'));
 const cardsMock=input.rows.map(r=>({textContent:r.target}));
@@ -182,13 +180,36 @@ console.log(out.textContent);
 ctrl.value='手机甲'; update(); console.log(out.textContent);
 q.value='无匹配'; update(); console.log(out.textContent);
 """
-        output = subprocess.run(['node', '-e', script], input=json.dumps(dict(rows=rows, labels=STATUS)),
-                                text=True, capture_output=True, check=True).stdout.splitlines()
+        return subprocess.run(['node', '-e', script], input=json.dumps(dict(rows=rows, labels=STATUS)),
+                              text=True, capture_output=True, check=True).stdout.splitlines()
+
+    @unittest.skipUnless(shutil.which('node'), '可选的离线筛选脚本检查需要 Node')
+    def test_A12_filter_script(self):
+        rows, _, _ = analyze(self.matrix(3), self.run_dir)
+        output = self.filter_counts(rows)
         self.assertIn('累计尝试 3', output[0])
         self.assertIn('中断 1', output[0])
         self.assertIn('业务完整通过 2 / 2', output[1])
         self.assertIn('无编号通过 1 / 1', output[1])
         self.assertIn('待验 0', output[2])
+
+    @unittest.skipUnless(shutil.which('node'), '可选的离线筛选脚本检查需要 Node')
+    def test_R1_unresolved_batches_excluded_only_for_current_evidence(self):
+        self.matrix(2)
+        # 手机甲的首条和无编号测试各有额外命中，其余批次和手机乙复跑证据正常。
+        for batch in (self.index['batches'][1], self.index['batches'][-1]):
+            raw = read(self.run_dir / batch['path'])
+            raw['results'].append(dict(raw['results'][0], name='额外命中'))
+            self.write(batch['path'], raw)
+        rows, _, _ = analyze(normalize(self.index, self.run_dir), self.run_dir)
+        self.assertEqual([r['ok'] for r in rows], [True, False, True, True, False])
+        stats = totals(rows)
+        self.assertEqual(stats['statuses'], {'passed': 5})
+        self.assertEqual((stats['complete'], stats['native_ok']), (1, 0))
+        phone_b, phone_a, _ = self.filter_counts(rows)
+        self.assertIn('业务完整通过 1 / 1', phone_b)
+        self.assertIn('业务完整通过 1 / 2', phone_a)
+        self.assertIn('无编号通过 0 / 1', phone_a)
 
     def test_A12_corrupt_ownership_and_sequences(self):
         data = self.matrix(2)
@@ -358,6 +379,9 @@ q.value='无匹配'; update(); console.log(out.textContent);
                     self.assertFalse(self.accepted(data))
                     self.assertEqual(data['attempts'][0]['status'], 'passed')
                     self.assertIn(node['name'], str(data['diagnostics']))
+                    rows, _, _ = analyze(data, self.run_dir)
+                    self.assertEqual(totals(rows)['native_ok'], 0)
+                    self.assertIn('批次', str(rows[0]['limits']))
             node['result'] = 'Passed'
         plan['children'].append(dict(nodeType='Failure Message', name='结束阶段异常'))
         self.write(batch['path'], raw)
@@ -384,7 +408,9 @@ q.value='无匹配'; update(); console.log(out.textContent);
         self.assertIn('复跑通过', page(data, self.run_dir))
         plan['result'] = 'Passed'
         self.write(batch['path'], raw)
-        self.assertFalse(self.accepted(normalize(self.index, self.run_dir)))
+        with_old_conflict = normalize(self.index, self.run_dir)
+        self.assertFalse(self.accepted(with_old_conflict))
+        self.assertTrue(analyze(with_old_conflict, self.run_dir)[0][0]['ok'])
 
     def test_R1_flutter_error_is_not_print(self):
         path = self.run_dir / 'empty.jsonl'
