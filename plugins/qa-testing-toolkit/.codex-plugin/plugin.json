@@ -1,6 +1,6 @@
 {
   "name": "qa-testing-toolkit",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "需求与 UI 分析、测试计划、用例设计与评审、自动化测试开发与回归、Excel 导出及飞书缺陷提交。",
   "author": {
     "name": "Xu Minghong",

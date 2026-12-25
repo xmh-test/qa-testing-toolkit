@@ -34,7 +34,7 @@
 
 插件只从 `skills/` 加载技能。Computer Use 执行技能保存在 `disabled-skills/test-executor/`，完成验证后可将目录移回 `skills/` 恢复加载。
 
-**调用迁移**　`$test-flutter-integration` 已更名为 `$test-automation`。将提示词和引用路径换成新名称。原生测试仍可单独运行，历史报告输入继续只读展示。
+### 自动化测试调用示例
 
 - “使用 `$test-automation`，按业务用例编写两端测试，沿用现有 PO，只做静态检查。”
 - “使用 `$test-automation`，只复现草稿改名后首次打开失败的问题，保留日志，不改代码。”
@@ -55,13 +55,19 @@ codex plugin marketplace add xmh-test/qa-testing-toolkit
 codex plugin add qa-testing-toolkit@qa-testing-toolkit
 ```
 
-安装后请新建一个 Codex 任务，让新任务加载插件中的 skills。
+安装或更新后请新建一个 Codex 任务，确认技能列表中出现 `test-automation`。
 
 建议只保留一种技能来源；若工作区还有同名独立技能，应同步更新或移除旧副本，避免加载不同规范。
 
 ## 最近更新
 
 [查看完整变更日志](CHANGELOG.md)
+
+### 0.14.0 · 独立自动化测试技能与离线验收报告
+
+- **调用迁移**　将 `$test-flutter-integration` 改为 `$test-automation`。从一句需求、业务用例或已有代码开始编写、审查和运行原生测试，无需接入外部测试平台。
+- 提供 Dart、Flutter 和 Patrol 指南。支持无编号测试、可选的单条业务版本、跨端预期核对、精确选例和失败复跑。升级不会改写已有测试代码。
+- 离线报告分开记录原生结果、各设备的验收情况和每次尝试。保留失败与清理记录，支持筛选和证据检查。旧版摘要可继续读取。
 
 ### 0.13.0 · 跨端用例一致性校验与 V4 工具精简
 
@@ -72,10 +78,6 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 ### 0.12.0 · 模块流水编号与无分类用例
 
 新建 V4 用例采用模块编码与流水号，移动功能点时保留编号。无分类用例可直接放在 `cases/` 下。评审与导出支持混合目录，反馈使用当前编号。该版本还提供离线换号工具。
-
-### 0.11.0 · 手工用例 V4、按条更新与 V3 迁移
-
-新建模块默认使用 V4，每条用例独立保存，按 ID 更新。评审支持检查单条或整个模块，修复可选字段和适用端排序导致的评论引用误报。Excel 可按需导出整个模块。该版本还支持 V3 读取和转换。
 
 ## 技能命名
 
