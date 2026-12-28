@@ -306,7 +306,7 @@ q.value='无匹配'; update(); console.log(out.textContent);
         self.assertFalse((self.root/'outside.html').exists())
 
     def test_A15_documented_example_and_conflicting_start(self):
-        guide = (SKILL / 'references/common/reporting.md').read_text(encoding='utf-8')
+        guide = (SKILL / 'references/tools/reporting.md').read_text(encoding='utf-8')
         index, raw = [json.loads(part.split('```')[0]) for part in guide.split('```json')[1:]]
         (self.run_dir / 'native').mkdir()
         source = self.write('native/首轮.json', raw)

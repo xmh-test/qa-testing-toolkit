@@ -23,7 +23,7 @@
 
 按需使用[目录与入口识别](plugins/qa-testing-toolkit/skills/test-case-generator/references/git-integration.md)、[局部更新检查](plugins/qa-testing-toolkit/skills/test-case-generator/references/incremental-update.md)和[只读评审反馈](plugins/qa-testing-toolkit/skills/test-case-generator/references/review-feedback.md)。仅明确要求时读取评论。
 
-自动化测试可从一句需求、既有测试或业务用例开始。有明确编号时按[业务用例与版本](plugins/qa-testing-toolkit/skills/test-automation/references/common/business-cases.md)处理。参见[可复验示例](tests/automation/README.md)。
+自动化测试可从一句需求、既有测试或业务用例开始。UI 自动化默认复用或创建[页面对象](plugins/qa-testing-toolkit/skills/test-automation/references/common/page-object.md)，简单组件可与测试同文件，纯逻辑与接口测试无需页面对象。有明确编号时按[业务用例与版本](plugins/qa-testing-toolkit/skills/test-automation/references/common/business-cases.md)处理。参见[可复验示例](tests/automation/README.md)。
 
 ## 选择测试执行方式
 

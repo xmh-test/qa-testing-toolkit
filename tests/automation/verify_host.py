@@ -48,11 +48,28 @@ def verify(root, simple=False):
         print(path, *actual)
         return events
 
+    def check_ui_failure(events, reason):
+        # Widget 测试可将中文断言写入 print，error 只指向上方日志。两者必须归属同一失败项。
+        failed = {e['testID'] for e in events if e['type'] == 'testDone' and not e['hidden']
+                  and e['result'] in ('failure', 'error')}
+        errors = {e['testID'] for e in events if e['type'] == 'error'}
+        if not any(e['type'] in ('print', 'error') and e.get('testID') in failed & errors
+                   and reason in (e.get('message') or e.get('error', '')) for e in events):
+            raise AssertionError('未捕获预期的业务断言失败 ' + reason)
+
     flutter('pub', 'get', '--offline')
     flutter('analyze', '--no-pub')
     for _ in range(2):
         run('test/empty_test.dart', ['空名称禁用保存 (新建+)'], '--name', r'^空名称禁用保存 \(新建\+\)$')
     if simple:
+        # 只改临时组件的按钮行为，名称仍为空。查询若从输入推算状态就会漏报。
+        source = root / 'lib/main.dart'
+        original = source.read_text(encoding='utf-8')
+        source.write_text(original.replace('onPressed: field.text.isEmpty', 'onPressed: false'),
+                          encoding='utf-8')
+        events = run('test/empty_test.dart', ['空名称禁用保存 (新建+)'], failure=True)
+        check_ui_failure(events, '名称为空时保存按钮应禁用')
+        print('负对照正确捕获空名称仍可保存')
         return
     for name in ['状态', '重开', '提示']:
         run('test/scenarios_test.dart', ['单独启动 '+name], '--name', '^单独启动 '+name+'$')
@@ -79,8 +96,7 @@ def verify(root, simple=False):
     mutant = mutant.replace('onPressed: field.text.isEmpty', 'onPressed: field.text.isEmpty && !touched')
     source.write_text(mutant, encoding='utf-8')
     events = run('test/scenarios_test.dart', ['单独启动 状态'], '--name', '^单独启动 状态$', failure=True)
-    if not any('清空名称后应再次禁止保存' in str(event) for event in events):
-        raise AssertionError('共享断言未发现故意引入的回归')
+    check_ui_failure(events, '清空名称后应再次禁止保存')
     print('负对照正确捕获清空后仍可保存')
 
 

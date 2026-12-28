@@ -57,7 +57,7 @@ class Skill(unittest.TestCase):
         self.assertFalse(missing(rules))
         self.assertEqual(missing(rules[:rules.rfind('expect(')]), [6])
         self.assertIn(rules[rules.index('Future<void>'):].strip(),
-                      text(SKILL / 'references/frameworks/flutter/element-location.md'))
+                      text(SKILL / 'references/frameworks/flutter/page-object.md'))
 
     def test_A08_three_registrations_and_seven_tag_sets(self):
         source = text(DRAFT / 'patrol_test/draft_test.dart')
@@ -71,6 +71,52 @@ class Skill(unittest.TestCase):
         self.assertEqual(selected, ['A', 'B', 'C', 'AB', 'AC', 'BC', 'ABC'])
         self.assertEqual([k for k, values in zip('ABC', tags) if 'smoke' in values], ['A', 'B'])
 
+    def test_entry_routes_ui_and_non_ui_work(self):
+        entry = text(SKILL / 'SKILL.md')
+        overview, _, tasks = entry.partition('## 必读规则')
+        self.assertIn('UI 自动化默认采用页面对象模式', overview)
+        self.assertIn('无界面测试无需 PO', overview)
+        required = tasks.split('\n## ', 1)[0]
+        rows = [line for line in required.splitlines() if line.startswith('|')]
+        self.assertTrue(any('test-architecture.md' in row and 'assertions.md' in row for row in rows))
+        self.assertTrue(any('UI' in row and 'common/page-object.md' in row
+                            and 'common/element-location.md' in row for row in rows))
+        self.assertTrue(any('flutter/page-object.md' in row and 'flutter/element-location.md' in row
+                            for row in tasks.splitlines()))
+
+    def test_common_rules_do_not_embed_implementation_examples(self):
+        # 识别围栏、行内代码、未加反引号的方法调用以及具体工具链片段。
+        implementation = re.compile(
+            r'`|^ *~~~|[A-Za-z_][A-Za-z0-9_]*\s*\(|[a-z]+\.[a-z]+[A-Z][A-Za-z]*'
+            r'|(?i:dart|flutter|patrol|python|widgettester|finder)|git (?:log|show|status|rev-parse)',
+            re.M)
+        for example in ('`canSave`', 'enterName(text)', 'page.canSave', '```sh', '~~~json',
+                        'testWidgets(', 'patrol test', 'git show'):
+            self.assertRegex(example, implementation)
+        for path in (SKILL / 'references/common').rglob('*.md'):
+            with self.subTest(path=path.name):
+                self.assertNotRegex(text(path), implementation)
+
+    def test_po_examples_match_the_project_and_keep_business_assertions_in_scenarios(self):
+        def blocks(file):
+            return re.findall(r'```dart\n(.*?)```', text(SKILL / 'references/frameworks' / file), re.S)
+
+        standalone, = blocks('flutter/framework.md')
+        po, entry = standalone.split('void main()')
+        self.assertIn('class _DraftPage', po)
+        self.assertIn('findsOneWidget', po)
+        self.assertIn('onPressed != null', po)
+        self.assertNotIn('isFalse', po)
+        shared = text(DRAFT / 'test/empty_test.dart')
+        for scene in (entry, shared, text(DRAFT / 'support/scenarios.dart')):
+            self.assertIn('expect(page.canSave, isFalse', scene)
+            self.assertNotRegex(scene, r'find\.|\.widget<|\.onPressed|\.controller|byKey\(')
+        self.assertIn("import '../support/draft_page.dart'", shared)
+        self.assertEqual(blocks('flutter/page-object.md'), [
+            text(DRAFT / 'support/draft_page.dart'), text(DRAFT / 'support/scenarios.dart')])
+        self.assertEqual(blocks('flutter/integration-test.md'), [text(DRAFT / 'integration_test/draft_test.dart')])
+        self.assertEqual(blocks('patrol/framework.md'), [text(DRAFT / 'patrol_test/draft_test.dart')])
+
     def test_A16_distributable_tree_and_links(self):
         self.assertFalse((SKILL.parent / 'test-flutter-integration').exists())
         entry = text(SKILL / 'SKILL.md')
@@ -79,7 +125,8 @@ class Skill(unittest.TestCase):
         self.assertEqual({p.name for p in (SKILL / 'scripts').glob('*.py')},
                          {'normalize_results.py', 'render_html.py', 'check_report.py'})
         refs = list((SKILL / 'references').rglob('*.md'))
-        self.assertEqual(len(refs), 21)
+        self.assertEqual({path.relative_to(SKILL / 'references').parent.as_posix() for path in refs},
+                         {'common', 'frameworks/dart', 'frameworks/flutter', 'frameworks/patrol', 'tools'})
         for path in refs + list((SKILL / 'assets').glob('*.md')):
             self.assertIn('('+path.relative_to(SKILL).as_posix()+')', entry)
         for path in [SKILL / 'SKILL.md', *refs, ROOT / 'README.md', EXAMPLE / 'README.md',
@@ -96,8 +143,6 @@ class Skill(unittest.TestCase):
                     self.assertIn(SKILL, location.parents)
                 if anchor:
                     self.assertIn('# '+anchor, text(location))
-        for path in (SKILL / 'references/common').glob('*.md'):
-            self.assertNotRegex(text(path), r'flutter test |patrol test |testWidgets\(|patrolTest\(')
         for path in SKILL.rglob('*'):
             if path.suffix in ('.md', '.yaml', '.py'):
                 self.assertNotRegex(text(path), r'test-flutter-integration|acmCheck|acm-case-|acm-cases-|执行器|调度系统|测试管理平台')

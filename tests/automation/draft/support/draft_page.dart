@@ -13,8 +13,8 @@ Future<DraftPage> openNewDraft(WidgetTester tester) async {
 }
 
 class DraftPage {
-  DraftPage(this.tester);
-  final WidgetTester tester;
+  DraftPage(this._tester);
+  final WidgetTester _tester;
 
   Finder _one(String key) {
     final target = find.byKey(ValueKey(key));
@@ -22,23 +22,23 @@ class DraftPage {
     return target;
   }
 
-  TextField get _field => tester.widget<TextField>(_one('draft.name'));
+  TextField get _field => _tester.widget<TextField>(_one('draft.name'));
   String get name => _field.controller!.text;
   String? get hint => _field.decoration?.hintText;
   bool get canSave =>
-      tester.widget<ElevatedButton>(_one('draft.save')).onPressed != null;
+      _tester.widget<ElevatedButton>(_one('draft.save')).onPressed != null;
 
   Future<void> enterName(String value) async {
-    await tester.enterText(_one('draft.name'), value);
-    await tester.pump();
+    await _tester.enterText(_one('draft.name'), value);
+    await _tester.pump();
   }
 
   Future<void> clearName() => enterName('');
 
   Future<void> saveAndReopen() async {
-    await tester.tap(_one('draft.save'));
-    await tester.pump();
-    await tester.tap(_one('draft.reopen'));
-    await tester.pump();
+    await _tester.tap(_one('draft.save'));
+    await _tester.pump();
+    await _tester.tap(_one('draft.reopen'));
+    await _tester.pump();
   }
 }

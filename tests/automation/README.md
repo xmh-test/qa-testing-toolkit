@@ -41,8 +41,9 @@ cp -R tests/automation/fixtures "$TRIAL/reports/sample"
 python3 -B tests/automation/verify_host.py
 ```
 
-- `test/empty_test.dart` 仅按“名称为空时保存按钮禁用”编写。单选两次，每次恰好一条。三个共享场景逐一单选，再以两个种子乱序运行。
-- 首次故意失败的探针包含一条通过、一条跳过和一条双错误。第二个负对照只改临时副本，让清空名称后的保存按钮错误地保持可用，必须捕捉到对应中文断言。
+- [单文件示例](../../plugins/qa-testing-toolkit/skills/test-automation/references/frameworks/flutter/framework.md)使用轻量页面对象，[现有工程](draft/test/empty_test.dart)复用共用对象。分别单选两次，每次恰好一条。在单文件示例的临时副本中让空名称也能保存，必须由保存按钮的业务断言捕获。
+- [页面对象与场景示例](../../plugins/qa-testing-toolkit/skills/test-automation/references/frameworks/flutter/page-object.md)与工程实现逐段核对。三个共享场景逐一单选，再以两个种子乱序运行。
+- 取证探针包含一条通过、一条跳过和一条双错误。共享场景的负对照只改临时副本，让清空名称后的保存按钮错误地保持可用，必须捕捉到对应中文断言。
 - `probes/discovery_test.dart` 调用同一 Patrol 入口并启用当前依赖的发现模式。实际用宿主标签过滤器对照七个非空子集。发现使用空回调，只证明当前注册与筛选。没有验证 Patrol CLI 转发、移动应用启动、权限交互或桌面应用。
 
 ## 原生取证
