@@ -63,6 +63,11 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 [查看完整变更日志](CHANGELOG.md)
 
+### 0.14.1 · 界面自动化默认采用页面对象
+
+- [自动化测试入口](plugins/qa-testing-toolkit/skills/test-automation/SKILL.md)列出技能架构和各类任务的必读规则。编写 UI 测试优先复用已有页面对象，简单组件也可以使用同文件的轻量页面对象。
+- 页面对象负责交互和读取实际状态，业务断言由测试体或场景完成。通用规范与具体实现分开维护，详见 [Flutter 页面对象示例](plugins/qa-testing-toolkit/skills/test-automation/references/frameworks/flutter/page-object.md)。现有测试无需批量改写。
+
 ### 0.14.0 · 独立自动化测试技能与离线验收报告
 
 - **调用迁移**　将 `$test-flutter-integration` 改为 `$test-automation`。从一句需求、业务用例或已有代码开始编写、审查和运行原生测试，无需接入外部测试平台。
@@ -74,10 +79,6 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 - 生成、增量更新和评审统一检查跨端重复和预期差异。相同操作只写一次，各端预期或流程不同时拆分用例并在标题标明差异。
 - 用例生成技能精简为 9 个脚本、5 个命令入口。扫描模块改用 `check_project.py --scan`，核对需求和总结改用 `test_case_contract.py --links`。
 - **升级前请确认**所有模块已采用带 `module_code` 和 `last_case_no` 的 V4。已移除旧格式兼容、迁移和旧编号对照功能。升级不会自动改写用例。
-
-### 0.12.0 · 模块流水编号与无分类用例
-
-新建 V4 用例采用模块编码与流水号，移动功能点时保留编号。无分类用例可直接放在 `cases/` 下。评审与导出支持混合目录，反馈使用当前编号。该版本还提供离线换号工具。
 
 ## 技能命名
 
