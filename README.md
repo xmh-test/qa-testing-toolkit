@@ -63,6 +63,11 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 [查看完整变更日志](CHANGELOG.md)
 
+### 0.15.1 · 修复默认提示词数量超限
+
+- 默认提示词精简为用例设计、用例评审和自动化测试开发 3 条，避免 Codex 因数量超限而忽略整组提示。全部 8 个技能仍可使用。
+- 发布前自动检查提示词数量、长度、空白和重复内容。
+
 ### 0.15.0 · 按用例步骤推荐执行方式
 
 - 用例生成和评审可按步骤推荐后端单元、后端接口、前端单元和前端组件测试，支持多选。增量更新时，未变化步骤的建议随步骤移动，差异报告显示变更步号和前后值。
@@ -72,12 +77,6 @@ codex plugin add qa-testing-toolkit@qa-testing-toolkit
 
 - [自动化测试入口](plugins/qa-testing-toolkit/skills/test-automation/SKILL.md)列出技能架构和各类任务的必读规则。编写 UI 测试优先复用已有页面对象，简单组件也可以使用同文件的轻量页面对象。
 - 页面对象负责交互和读取实际状态，业务断言由测试体或场景完成。通用规范与具体实现分开维护，详见 [Flutter 页面对象示例](plugins/qa-testing-toolkit/skills/test-automation/references/frameworks/flutter/page-object.md)。现有测试无需批量改写。
-
-### 0.14.0 · 独立自动化测试技能与离线验收报告
-
-- **调用迁移**　将 `$test-flutter-integration` 改为 `$test-automation`。从一句需求、业务用例或已有代码开始编写、审查和运行原生测试，无需接入外部测试平台。
-- 提供 Dart、Flutter 和 Patrol 指南。支持无编号测试、可选的单条业务版本、跨端预期核对、精确选例和失败复跑。升级不会改写已有测试代码。
-- 离线报告分开记录原生结果、各设备的验收情况和每次尝试。保留失败与清理记录，支持筛选和证据检查。旧版摘要可继续读取。
 
 ## 技能命名
 
