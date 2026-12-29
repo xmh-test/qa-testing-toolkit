@@ -65,7 +65,7 @@ class FlatV4Tests(unittest.TestCase):
         exported = self.workbook(self.first)
         self.assertEqual([r["用例ID"] for r in exported], list(data.paths))
         for row in exported:
-            self.assertEqual(len(row), 19)
+            self.assertEqual(len(row), 20)
             self.assertEqual((row["功能点编号"], row["功能点名称"]), ("", ""))
         self.assertFalse(self.put(rows)["write"])
         for item in (draft(3), data.cases[0]):
@@ -209,5 +209,5 @@ class FlatV4Tests(unittest.TestCase):
         self.assertEqual([s.split("|")[1].strip() for s in lines[2:]], [r["case_id"] for r in expected])
         exported = self.workbook(self.module)
         self.assertEqual(len(exported), 19)
-        self.assertTrue(all(len(r) == 19 and not (r["功能点编号"] or r["功能点名称"]) for r in exported))
+        self.assertTrue(all(len(r) == 20 and not (r["功能点编号"] or r["功能点名称"]) for r in exported))
         self.assertFalse(json.loads(run(*self.generate, *args))["write"])

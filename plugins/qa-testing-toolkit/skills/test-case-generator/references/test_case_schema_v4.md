@@ -52,8 +52,8 @@ test_cases/示例项目/记录/
   "tags": ["核心流程"],
   "precondition": ["已有一条示例记录"],
   "steps": [
-    {"action": "打开记录列表", "expected": "列表显示名称\n编号可见"},
-    {"action": "选择目标记录", "expected": "详情中的编号与列表一致"}
+    {"action": "打开记录列表", "expected": "列表显示名称\n编号可见", "execution_methods": ["frontend_component"]},
+    {"action": "选择目标记录", "expected": "详情中的编号与列表一致", "execution_methods": []}
   ],
   "requirement_ids": ["REQ-001"],
   "acceptance_criteria_ids": ["AC-001"]
@@ -70,10 +70,13 @@ test_cases/示例项目/记录/
 | `tags` | 可选的自定义业务标签数组，禁止混入适用端和 destructive 标记 |
 | `precondition` | 有序文本数组，无前置条件时为空数组 |
 | `steps` | 非空对象数组，每项同时有非空 action 和 expected。顺序即步号，多行结果在同一个 expected 内保留换行 |
+| `steps[].execution_methods` | [推荐执行方式](common_case_rules.md#推荐执行方式)，可选的去重字符串数组，仅允许 `backend_unit`、`backend_api`、`frontend_unit`、`frontend_component`。`[]` 为已分析且无需在这四层单独验证，缺失为未分析。禁止 null、空串、重复或其他值 |
 | `cleanup` | 可选有序文本数组，有明确收尾动作才填写，缺省时不显示清理章节 |
 | `requirement_ids`、`acceptance_criteria_ids` | 有依据才写入字符串数组，逐项保留真实追溯 |
 
-不输出 `program`、`module`、`functional_module`、`directory` 或顶层 `expected`。未知扩展不参与统计、展示或评审判定。局部修订保留未涉及的扩展字段。V4 不在 JSON 中写自动化标记。多端用例在模块总数中只计一次。
+不输出 `program`、`module`、`functional_module`、`directory`、顶层 `expected` 或顶层 `execution_methods`。未知扩展不参与统计、展示或评审判定。局部修订保留未涉及的扩展字段。V4 仅在步骤中记录推荐方式，不写测试代码标识、映射或运行状态。多端用例在模块总数中只计一次。
+
+`--details` 按实际步号显示建议。三种技能的 `--json` 结果保留步骤原值，并在报告的 `execution_method_steps` 中按用例 ID 汇总每种推荐方式对应的步号（从 1 开始）。没有推荐项时查原步骤区分 `[]` 和未分析。此索引不写回用例。
 
 ## 读取与核对
 

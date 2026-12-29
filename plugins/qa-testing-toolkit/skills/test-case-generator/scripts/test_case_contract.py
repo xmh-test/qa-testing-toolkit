@@ -7,19 +7,23 @@ from pathlib import Path
 import sys
 
 sys.dont_write_bytecode = True
-from case_v4 import read_v4
+from case_v4 import EXECUTION_METHODS, method_label, method_steps, read_v4
 from case_consistency import check_design
 from v4_summary import check_summary
 
 
 def display_case(row):
     print(f"\n{row['case_id']}  {row['title']}")
+    print("后端测试", {True: "是", False: "否", None: "未设置"}[row.get("backend_required")])
+    for method, indices in method_steps(row).items():
+        print(f"  {EXECUTION_METHODS[method]} · 步骤 {'、'.join(map(str, indices))}")
     for name, label in (("precondition", "前置条件"), ("steps", "操作与预期"), ("cleanup", "清理操作")):
         if row.get(name):
             print(label)
             for i, item in enumerate(row[name], 1):
                 if name == "steps":
                     print(f"  {i}. {item['action']}\n     预期 {item['expected']}")
+                    print(f"     推荐执行方式 {method_label(item)}")
                 else:
                     print(f"  {i}. {item}")
 
@@ -31,7 +35,7 @@ def main() -> int:
     parser.add_argument("--summary", type=Path, help="核对完整模块总结")
     parser.add_argument("--json", action="store_true", help="输出结构化校验结果")
     parser.add_argument("--links", action="store_true", help="列出模块关联的需求和总结文件")
-    parser.add_argument("--details", action="store_true", help="展示 V4 步骤和独立的清理操作")
+    parser.add_argument("--details", action="store_true", help="展示 V4 步骤、推荐执行方式和独立的清理操作")
     args = parser.parse_args()
     if args.details and args.json:
         parser.error("--details 与 --json 分开使用")
@@ -45,6 +49,8 @@ def main() -> int:
         errors, notes = check_design(cases)
         warnings.extend(notes)
     except (OSError, ValueError) as exc:
+        if args.json:
+            print(json.dumps({"errors": [str(exc)]}, ensure_ascii=False))
         print(f"校验失败：{exc}", file=sys.stderr)
         return 1
     links = {k: str(v) for k, v in data.linked.items()}

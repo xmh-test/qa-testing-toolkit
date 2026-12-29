@@ -380,7 +380,8 @@ class V4Test(unittest.TestCase):
         run(EXPORT, current, "-o", xlsx)
         rows = self.workbook(xlsx)
         self.assertEqual(len(rows), 3)
-        self.assertEqual(len(rows[0]), 19)
+        self.assertEqual(len(rows[0]), 20)
+        self.assertEqual(rows[0]["推荐执行方式"], "1. 未分析\n2. 未分析")
         a, c, b = rows
         self.assertEqual([r["用例ID"] for r in rows], [sample(i)["case_id"] for i in (1, 2, 3)])
         self.assertEqual([r["后端测试"] for r in rows], ["是", "未设置", "否"])

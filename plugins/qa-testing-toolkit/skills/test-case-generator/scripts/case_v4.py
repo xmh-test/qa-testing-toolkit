@@ -14,11 +14,18 @@ from case_numbers import KEYS, numbering, serial
 
 PLATFORM_TAGS = frozenset({"web", "mobile", "desktop", "api"})
 PRIORITIES = ("P0", "P1", "P2", "P3")
+EXECUTION_METHODS = {
+    "backend_unit": "后端单元测试",
+    "backend_api": "后端接口测试",
+    "frontend_unit": "前端单元测试",
+    "frontend_component": "前端组件测试",
+}
+STEP_FIELDS = {"action", "expected", "execution_methods"}
 FIELDS = {"case_id", "functional_point_id", "title", "case_type", "priority", "precondition",
           "steps", "platforms", "destructive", "backend_required", "tags", "cleanup",
           "requirement_ids", "acceptance_criteria_ids"}
 RESERVED = KEYS | {"schema_version", "program", "module", "functional_module", "directory",
-            "expected", "platform", "metadata", "cases"}
+            "expected", "platform", "metadata", "cases", "execution_methods"}
 HISTORICAL_IDS = {"old_id", "old_case_id", "original_case_id", "legacy_case_id"}
 POINT_NAMES = {"functional_point_name", "functional_point", "point_name"}
 ROOT_WRAPPER = re.compile(r"(?:[0-9]+-)?test_cases")
@@ -94,6 +101,21 @@ def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def method_label(step):
+    if "execution_methods" not in step:
+        return "未分析"
+    return "、".join(EXECUTION_METHODS[k] for k in step["execution_methods"]) or "无需单独验证"
+
+
+def method_steps(row):
+    """Derive a case's recommendations and one-based step numbers without storing a second list."""
+    result = {}
+    for i, step in enumerate(row["steps"], 1):
+        for method in step.get("execution_methods", ()):
+            result.setdefault(method, []).append(i)
+    return result
+
+
 def validate_case(case, path, folder=None, *, new=False):
     require(isinstance(case, dict), f"{path} 用例必须是对象")
     label = f"{path} [{case.get('case_id', '?')}]"
@@ -140,8 +162,16 @@ def validate_case(case, path, folder=None, *, new=False):
         for name in ("action", "expected"):
             require(isinstance(step, dict) and nonempty(step.get(name)),
                     f"{label} steps[{i}].{name} 必须是非空文本")
+        if "execution_methods" in step:
+            methods = step["execution_methods"]
+            where = f"{label} 步骤 {i+1} steps[{i}].execution_methods"
+            require(isinstance(methods, list), f"{where} 必须是数组，未分析时省略")
+            for method in methods:
+                require(isinstance(method, str) and method in EXECUTION_METHODS,
+                        f"{where} 无效值 {method!r}，允许 {', '.join(EXECUTION_METHODS)}")
+            require(len(methods) == len(set(methods)), f"{where} 不得重复")
         if new:
-            require(set(step) == {"action", "expected"}, f"{label} steps[{i}] 含未知字段")
+            require(not step.keys() - STEP_FIELDS, f"{label} steps[{i}] 含未知字段")
     return case
 
 
@@ -151,7 +181,8 @@ def entry_metadata(doc, path):
     meta = doc.get("metadata", {})
     require(isinstance(meta, dict), f"{path} metadata 应为对象")
     forbidden = {"platform", "platforms", "program", "module", "cases", "count", "generated_at",
-                 "updated_at", "case_count", "directory", "functional_module", "timestamp", "files"}
+                 "updated_at", "case_count", "directory", "functional_module", "timestamp", "files",
+                 "execution_methods"}
     bad = forbidden & (doc.keys() | meta.keys())
     require(not bad, f"{path} 模块入口不允许字段 {sorted(bad)}")
     require(isinstance(meta.get("artifacts", {}), dict), f"{path} metadata.artifacts 应为对象")
@@ -196,7 +227,7 @@ def materials(root, path, meta, warnings):
 
 def canonical(case):
     row = {k: v for k, v in case.items() if k in FIELDS}
-    row["steps"] = [{"action": s["action"], "expected": s["expected"]} for s in case["steps"]]
+    row["steps"] = [{k: v for k, v in step.items() if k in STEP_FIELDS} for step in case["steps"]]
     return row
 
 
@@ -226,6 +257,7 @@ class CaseSet:
 
     def report(self):
         return dict(version=self.version, count=len(self.cases), cases=[canonical(c) for c in self.cases],
+                    execution_method_steps={c["case_id"]: method_steps(c) for c in self.cases},
                     warnings=self.warnings, paths=self.paths, module_code=self.module_code,
                     last_case_no=self.last_case_no,
                     platforms=self.platforms,

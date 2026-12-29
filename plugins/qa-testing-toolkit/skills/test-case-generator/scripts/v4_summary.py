@@ -6,7 +6,7 @@ from urllib.parse import quote, unquote
 import re
 from pathlib import Path
 
-from case_v4 import PRIORITIES, require, sorted_rows
+from case_v4 import EXECUTION_METHODS, PRIORITIES, method_steps, require, sorted_rows
 
 BEGIN = "<!-- qa-v4:begin -->"
 END = "<!-- qa-v4:end -->"
@@ -48,6 +48,14 @@ def render(module, cases, points, previous="", reserved=()):
              f"用例总数 {len(rows)} · 功能点 {len(groups)} · 需求 {len(refs['requirement_ids'])} · 验收标准 {len(refs['acceptance_criteria_ids'])}",
              "", " · ".join(f"{p} {priorities[p]}" for p in PRIORITIES),
              "", "适用端（多端分别计数） " + " · ".join(f"{p} {platforms[p]}" for p in sorted(platforms))]
+    # Historical modules without annotations keep their original statistics block.
+    if any("execution_methods" in s for c in rows for s in c["steps"]):
+        counts = Counter(m for c in rows for m in method_steps(c))
+        pending = sum("execution_methods" not in s for c in rows for s in c["steps"])
+        no_separate = sum(s.get("execution_methods") == [] for c in rows for s in c["steps"])
+        lines.extend(["", "推荐执行方式（各方式按用例去重） " +
+                      " · ".join(f"{label} {counts[m]}" for m, label in EXECUTION_METHODS.items()),
+                      "", f"未分析 {pending} 步 · 无需单独验证 {no_separate} 步"])
     if groups:
         lines.extend(["", "## 功能点", "", "| 编号 | 用户目标 | 用例数 |", "| --- | --- | ---: |"])
     for fp, items in groups.items():

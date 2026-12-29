@@ -112,7 +112,9 @@ python3 scripts/check_case_update.py "$BEFORE_MODULE" "$AFTER_MODULE" --json
 python3 scripts/read_review_feedback.py --feedback-file "$FEEDBACK_JSON" --cases "$ENTRY" --status open
 ```
 
-V4 导出 19 列，分别显示适用端、破坏性、后端测试三态与业务标签。按步骤对齐动作和预期，清理动作单列。标题使用 `【功能分类】【场景摘要】核心操作，预期结果`，一条用例围绕一个独立验证目标。
+V4 每步可写 `execution_methods`，按[推荐执行方式](plugins/qa-testing-toolkit/skills/test-case-generator/references/common_case_rules.md#推荐执行方式)选择后端单元、后端接口、前端单元或前端组件测试，支持多选。空数组表示已分析且无需在四层单独验证，字段缺失为未分析。`backend_required` 保留独立三态。旧用例无需回填。
+
+Excel 保留前 19 列，在第 20 列按步号显示推荐执行方式。动作和预期按相同步号对齐，清理动作单列。标题使用 `【功能分类】【场景摘要】核心操作，预期结果`，一条用例围绕一个独立验证目标。
 
 如需核对未升级的历史资产，请在隔离副本中使用支持该格式的历史发布版本。当前命令不提供格式转换、重编号或编号映射。自动化执行报告沿用各自的记录协议。
 

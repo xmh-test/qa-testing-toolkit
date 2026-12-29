@@ -5,7 +5,7 @@ readable for feedback, export and unrelated incremental edits.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import re
 import unicodedata
@@ -222,12 +222,21 @@ def related(cases, active):
 
 def check_design(rows, before=None):
     """Only design changes participate in incremental checks. Never mutate a row."""
-    cases = [Design.from_row(row) for row in rows]
+    cases = []
     old = before or {}
     active = set()
     errors, warnings = [], []
-    for case in cases:
+    for row in rows:
+        case = Design.from_row(row)
+        cases.append(case)
         previous = Design.from_row(old[case.cid]) if case.cid in old else None
+        if previous and previous.steps != case.steps:
+            pairs = Counter(previous.steps)
+            for i, (pair, step) in enumerate(zip(case.steps, row["steps"]), 1):
+                if pairs[pair]:
+                    pairs[pair] -= 1
+                elif "execution_methods" not in step:
+                    warnings.append(f"{case.cid} 步骤 {i} 新增或变更后执行方式未分析，请核对动作和全部预期")
         if case == previous:
             continue
         active.add(case.cid)

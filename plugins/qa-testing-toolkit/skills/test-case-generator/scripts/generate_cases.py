@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from case_v4 import (FIELDS, FP, POINT_NAMES, check_entries, content_path, entry_metadata, json_file,
+from case_v4 import (FIELDS, FP, POINT_NAMES, STEP_FIELDS, check_entries, content_path, entry_metadata, json_file,
                      key, materials, no_duplicate_keys, read_v4, reference_candidates, require,
                      safe_name, validate_case)
 from case_numbers import case_id, serial
@@ -39,6 +40,7 @@ def atomic(path, data):
 
 
 def draft_key(row):
+    # Recommendations are annotations. Changing them must never allocate another ID.
     fields = {k: v for k, v in row.items() if k in FIELDS and k != "case_id"}
     if isinstance(fields.get("steps"), list):
         fields["steps"] = [{k:v for k,v in s.items() if k in ("action", "expected")}
@@ -55,8 +57,7 @@ def keep_extensions(old, row, cid):
             after[k] = before[k]
 
     retain(old, row, FIELDS)
-    standard = {"action", "expected"}
-    if any(step.keys() - standard for step in old["steps"]):
+    if any(step.keys() - STEP_FIELDS for step in old["steps"]):
         steps = row.get("steps")
         require(isinstance(steps, list) and len(steps) == len(old["steps"]),
                 f"{cid} 步骤含扩展，增删步骤前须确认归属")
@@ -75,8 +76,38 @@ def keep_extensions(old, row, cid):
             require(j not in used and (j == i or same.count(sig) == 1), f"{cid} 请先核对步骤扩展归属")
             used.add(j)
             updated = step.copy()
-            retain(old["steps"][j], updated, standard)
+            retain(old["steps"][j], updated, STEP_FIELDS)
             row["steps"].append(updated)
+
+
+def retain_methods(old, row):
+    """Keep omitted recommendations only for identifiable, unchanged action/result pairs."""
+    def pair(step):
+        return step["action"], step["expected"]
+
+    previous = old["steps"]
+    if not any("execution_methods" in step for step in previous):
+        return
+    steps = row["steps"]
+    by_pair = defaultdict(list)
+    for step in previous:
+        by_pair[pair(step)].append(step.get("execution_methods"))
+    unchanged = list(map(pair, previous)) == list(map(pair, steps))
+    counts = Counter(map(pair, steps))
+    restored = []
+    for i, step in enumerate(steps):
+        matches = by_pair.get(pair(step), [])
+        if "execution_methods" not in step and any(value is not None for value in matches):
+            if unchanged:
+                methods = previous[i].get("execution_methods")
+            else:
+                require(len(matches) == counts[pair(step)] and all(m == matches[0] for m in matches),
+                        f"{row['case_id']} 步骤 {i+1} 重复动作与预期，无法确定 execution_methods 归属，请逐步指定")
+                methods = matches[0]
+            if methods is not None:
+                step = dict(step, execution_methods=methods)
+        restored.append(step)
+    row["steps"] = restored
 
 
 def generate(root, project, module, cases=(), *, points=None, delete=(), history=(),
@@ -165,8 +196,8 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
                 moved_row["functional_point_id"] = fp
             cases.append(moved_row)
     used = {key(v): v for v in (*original, *inactive)}
-    # Replay only an exact, unique match of all standard fields. Extensions live
-    # on the source object and are checked independently before any write.
+    # Replay only an exact, unique match of the business fields. Check annotations
+    # and source extensions independently before any write.
     drafts = {}
     for cid, row in rows.items():
         drafts.setdefault(draft_key(row), []).append(cid)
@@ -204,6 +235,10 @@ def generate(root, project, module, cases=(), *, points=None, delete=(), history
                 for name_field in POINT_NAMES:
                     row.pop(name_field, None)
         validate_case(row, f"输入第 {i} 条", new=cid not in original)
+        if cid in original:
+            retain_methods(original[cid], row)
+            require("case_id" in raw or row["steps"] == original[cid]["steps"],
+                    f"{cid} 修改步骤执行方式须明确指定 case_id")
         rows[cid] = row
         used[key(cid)] = cid
         if fp is not None:

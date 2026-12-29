@@ -206,7 +206,7 @@ class NumberTests(unittest.TestCase):
         output = self.tmp / "cases.xlsx"
         run(EXPORT, self.folder, "-o", output)
         rows = V4Test.workbook(output)
-        self.assertTrue(all(len(row) == 19 for row in rows))
+        self.assertTrue(all(len(row) == 20 for row in rows))
         self.assertEqual([row["用例ID"] for row in rows], expected)
         self.assertTrue(all(row["操作步骤"] == "1. 打开列表\n2. 查看记录" for row in rows))
         self.assertTrue(all(row["预期结果"] == "1. 显示记录\n名称可读\n2. 编号一致" for row in rows))

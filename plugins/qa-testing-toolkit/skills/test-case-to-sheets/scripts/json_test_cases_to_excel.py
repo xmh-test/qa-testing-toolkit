@@ -27,7 +27,7 @@ from xml.etree import ElementTree as ET
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "test-case-generator" / "scripts"))
-from case_v4 import read_v4
+from case_v4 import method_label, read_v4
 
 
 PIPE_LIST_FIELDS = {"tags", "requirement_ids", "acceptance_criteria_ids"}
@@ -45,8 +45,9 @@ V4_COLUMNS = [
     ("后端测试", "backend_required"), ("业务标签", "tags"), ("前置条件", "precondition"),
     ("操作步骤", "steps"), ("预期结果", "expected"), ("清理操作", "cleanup"),
     ("需求编号", "requirement_ids"), ("验收标准编号", "acceptance_criteria_ids"),
+    ("推荐执行方式", "step_methods"),
 ]
-V4_WIDTHS = [8, 18, 18, 16, 24, 22, 40, 10, 18, 22, 12, 14, 20, 35, 48, 48, 30, 22, 22]
+V4_WIDTHS = [8, 18, 18, 16, 24, 22, 40, 10, 18, 22, 12, 14, 20, 35, 48, 48, 30, 22, 22, 60]
 
 
 def numbered(items):
@@ -64,6 +65,7 @@ def project_rows(data):
             "precondition": numbered(row["precondition"]),
             "steps": numbered(s["action"] for s in steps),
             "expected": numbered(s["expected"] for s in steps),
+            "step_methods": numbered(method_label(s) for s in steps),
             "cleanup": numbered(row.get("cleanup", [])),
             "platforms": "|".join(row["platforms"]),
             "destructive": "是" if row["destructive"] else "否",
